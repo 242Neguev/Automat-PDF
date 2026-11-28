@@ -104,7 +104,8 @@ pub fn pdf_zone(
         document.get_dictionary(id).map_err(|_| illisible())?,
     );
     let boite = caviardage::zones_page(&cadre, &[zone])[0];
-    if caviardage::nettoyer_page(&mut document, id, &autour(boite), Nettoyage::Blanc).is_none() {
+    if caviardage::nettoyer_page(&mut document, id, &autour(boite), &[], Nettoyage::Blanc).is_none()
+    {
         let png = image_zone(
             octets,
             nom,
@@ -212,7 +213,8 @@ pub fn recadrer(
             document.get_dictionary(id).map_err(|_| illisible())?,
         );
         let boite = caviardage::zones_page(&cadre, &[cette_zone])[0];
-        if caviardage::nettoyer_page(&mut document, id, &autour(boite), Nettoyage::Blanc).is_none()
+        if caviardage::nettoyer_page(&mut document, id, &autour(boite), &[], Nettoyage::Blanc)
+            .is_none()
         {
             bilan.pages_cachees.push(page + 1);
         }

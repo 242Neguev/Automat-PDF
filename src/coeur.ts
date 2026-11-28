@@ -201,8 +201,12 @@ export interface Zone {
   hauteur: number;
 }
 
-/** Enregistre dans `sortie` le PDF caviardé ; renvoie les pages (à partir de 1) remplacées par leur image. */
-export const caviarderPdf = (chemin: string, pages: { page: number; zones: Zone[] }[], mode: "texte" | "image", sortie: string) =>
+/**
+ * Enregistre dans `sortie` le PDF caviardé : les zones tracées, et celles posées sur des mots trouvés
+ * (`mots` : seules les lettres de ces mots sont retirées) ; renvoie les pages (à partir de 1) remplacées
+ * par leur image.
+ */
+export const caviarderPdf = (chemin: string, pages: { page: number; zones: Zone[]; mots?: Zone[] }[], mode: "texte" | "image", sortie: string) =>
   invoke<{ pagesEnImage: number[] }>("caviarder_pdf", { chemin, pages, mode, sortie });
 
 /** Taille d'un fichier, en octets. */

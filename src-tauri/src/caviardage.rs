@@ -31,12 +31,17 @@ pub struct Zone {
     pub hauteur: f64,
 }
 
-/// Les zones d'une page (à partir de 0).
+/// Les zones d'une page (à partir de 0) : tracées à la main, ou posées sur des mots trouvés.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageACaviarder {
     pub page: usize,
     pub zones: Vec<Zone>,
+    /// Zones posées sur des mots trouvés (« Rechercher et masquer ») : elles débordent un peu du mot,
+    /// pour couvrir toute l'encre de ses lettres (scans compris) ; seuls les caractères dont le milieu
+    /// est dedans sont retirés, pas ceux des lignes voisines qu'elles effleurent.
+    #[serde(default)]
+    pub mots: Vec<Zone>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -82,6 +87,12 @@ fn intersecte(a: &Rect, b: &Rect) -> bool {
 
 fn contient(grand: &Rect, petit: &Rect) -> bool {
     grand[0] <= petit[0] && grand[1] <= petit[1] && petit[2] <= grand[2] && petit[3] <= grand[3]
+}
+
+/// Le milieu de `cadre` est-il dans `zone` ?
+fn milieu_dans(zone: &Rect, cadre: &Rect) -> bool {
+    let (x, y) = ((cadre[0] + cadre[2]) / 2.0, (cadre[1] + cadre[3]) / 2.0);
+    zone[0] <= x && x <= zone[2] && zone[1] <= y && y <= zone[3]
 }
 
 /// Zones dans le repère de la page (elles restent des rectangles : les rotations vont par quarts de tour).
@@ -297,13 +308,14 @@ enum Affichage {
 }
 
 /// Parcourt un texte affiché, fait avancer la matrice de texte comme le lecteur, et retire les
-/// caractères dont la boîte touche une zone.
+/// caractères dont la boîte touche une zone, ou dont le milieu est dans une zone de mot.
 fn afficher(
     elements: &[Object],
     police: &Police,
     etat: &Etat,
     tm: &mut Matrice,
     zones: &[Rect],
+    mots: &[Rect],
 ) -> Affichage {
     let (taille, echelle) = (etat.taille, etat.echelle);
     let mut nouveaux = Vec::new();
@@ -348,7 +360,9 @@ fn afficher(
                             (largeur_glyphe, haut),
                         ],
                     );
-                    if zones.iter().any(|zone| intersecte(zone, &cadre)) {
+                    if zones.iter().any(|zone| intersecte(zone, &cadre))
+                        || mots.iter().any(|mot| milieu_dans(mot, &cadre))
+                    {
                         if largeur.is_none() || taille * echelle == 0.0 {
                             return Affichage::Impossible;
                         }
@@ -387,13 +401,17 @@ fn afficher(
 
 /// Nettoie une page : retire ce qui est sous les zones, puis les noircit (ou les blanchit, ou les
 /// laisse : voir `Nettoyage`). `None` si c'est impossible (la page n'a alors pas été modifiée).
+/// Les zones de `mots` sont posées sur des mots trouvés : elles ne retirent que les caractères dont
+/// le milieu est dedans ; pour le reste (dessins, images, annotations, noir), elles valent les autres.
 pub(crate) fn nettoyer_page(
     document: &mut Document,
     page: ObjectId,
     zones: &[Rect],
+    mots: &[Rect],
     nettoyage: Nettoyage,
 ) -> Option<()> {
     let tout = nettoyage != Nettoyage::Texte;
+    let toutes: Vec<Rect> = zones.iter().chain(mots).copied().collect();
     let page_dict = document.get_dictionary(page).ok()?.clone();
     let mut ressources = dictionnaire(document, &page_dict, b"Resources")
         .cloned()
@@ -480,7 +498,7 @@ pub(crate) fn nettoyer_page(
                         .and_then(|p| resoudre(document, p).as_dict().ok())?;
                     polices.insert(nom.clone(), Police::de(document, dict));
                 }
-                match afficher(&elements, &polices[&nom], &etat, &mut tm, zones) {
+                match afficher(&elements, &polices[&nom], &etat, &mut tm, zones, mots) {
                     Affichage::Inchange => sortie.push(operation),
                     Affichage::Remplace(nouveaux) => {
                         sortie.extend(prefixe);
@@ -500,13 +518,13 @@ pub(crate) fn nettoyer_page(
                         Some(b"Image") if tout => {
                             let cadre =
                                 boite(etat.ctm, &[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]);
-                            if zones.iter().any(|zone| intersecte(zone, &cadre)) {
+                            if toutes.iter().any(|zone| intersecte(zone, &cadre)) {
                                 if !images.contains_key(&nom) {
                                     images.insert(nom.clone(), Pixels::de(document, flux)?);
                                 }
                                 images.get_mut(&nom)?.couvrir(
                                     etat.ctm,
-                                    zones,
+                                    &toutes,
                                     nettoyage == Nettoyage::Blanc,
                                 );
                             }
@@ -534,7 +552,7 @@ pub(crate) fn nettoyer_page(
                                 ],
                             );
                             // Le contenu d'un formulaire n'est pas analysé : la page passera en image.
-                            if zones.iter().any(|zone| intersecte(zone, &cadre)) {
+                            if toutes.iter().any(|zone| intersecte(zone, &cadre)) {
                                 return None;
                             }
                         }
@@ -544,7 +562,7 @@ pub(crate) fn nettoyer_page(
             }
             "BI" if tout => {
                 let cadre = boite(etat.ctm, &[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]);
-                if zones.iter().any(|zone| intersecte(zone, &cadre)) {
+                if toutes.iter().any(|zone| intersecte(zone, &cadre)) {
                     return None;
                 }
             }
@@ -564,8 +582,9 @@ pub(crate) fn nettoyer_page(
             }
             "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*" => {
                 let etendue = boite(Matrice::IDENTITE, &chemin);
-                let couvert =
-                    tout && !chemin.is_empty() && zones.iter().any(|zone| contient(zone, &etendue));
+                let couvert = tout
+                    && !chemin.is_empty()
+                    && toutes.iter().any(|zone| contient(zone, &etendue));
                 chemin.clear();
                 if couvert {
                     sortie.push(Operation::new("n", Vec::new()));
@@ -600,7 +619,7 @@ pub(crate) fn nettoyer_page(
         Nettoyage::Blanc => Some(1),
         Nettoyage::Texte => None,
     };
-    for zone in zones.iter().filter(|_| gris.is_some()) {
+    for zone in toutes.iter().filter(|_| gris.is_some()) {
         contenu.extend_from_slice(
             format!(
                 "\nq {} g {:.3} {:.3} {:.3} {:.3} re f Q",
@@ -635,7 +654,7 @@ pub(crate) fn nettoyer_page(
                         .and_then(|r| crate::geometrie::rectangle(document, r));
                     !tout
                         || cadre
-                            .is_none_or(|cadre| !zones.iter().any(|zone| intersecte(zone, &cadre)))
+                            .is_none_or(|cadre| !toutes.iter().any(|zone| intersecte(zone, &cadre)))
                 })
                 .cloned()
                 .collect()
@@ -729,19 +748,27 @@ pub fn caviarder(
     let mut document = charger(&octets, nom)?;
     let toutes: Vec<ObjectId> = document.get_pages().into_values().collect();
     let mut rapport = Rapport::default();
-    for choix in pages.iter().filter(|choix| !choix.zones.is_empty()) {
+    for choix in pages
+        .iter()
+        .filter(|choix| !choix.zones.is_empty() || !choix.mots.is_empty())
+    {
         let &page = toutes
             .get(choix.page)
             .ok_or_else(|| Erreur::simple(format!("La page {} n'existe pas.", choix.page + 1)))?;
         let page_dict = document.get_dictionary(page).map_err(|_| {
             Erreur::simple(format!("La page {} n'a pas pu être lue.", choix.page + 1))
         })?;
-        let zones = zones_page(&Cadre::de_page(&document, page_dict), &choix.zones);
+        let cadre = Cadre::de_page(&document, page_dict);
+        let (zones, mots) = (
+            zones_page(&cadre, &choix.zones),
+            zones_page(&cadre, &choix.mots),
+        );
         let nettoyee = mode == ModeCaviardage::Texte
-            && nettoyer_page(&mut document, page, &zones, Nettoyage::Noir).is_some();
+            && nettoyer_page(&mut document, page, &zones, &mots, Nettoyage::Noir).is_some();
         if !nettoyee {
             let rendu = rendu::pixels_page(octets.clone(), nom, choix.page, RESOLUTION)?;
-            page_en_image(&mut document, page, rendu, &choix.zones)?;
+            let toutes: Vec<Zone> = choix.zones.iter().chain(&choix.mots).copied().collect();
+            page_en_image(&mut document, page, rendu, &toutes)?;
             rapport.pages_en_image.push(choix.page + 1);
         }
     }
@@ -843,7 +870,11 @@ mod tests {
         caviarder(
             Arc::new(pdf),
             "essai.pdf",
-            &[PageACaviarder { page: 0, zones }],
+            &[PageACaviarder {
+                page: 0,
+                zones,
+                mots: Vec::new(),
+            }],
             mode,
         )
         .unwrap()
@@ -976,6 +1007,62 @@ mod tests {
         assert!(rapport.pages_en_image.is_empty());
         assert!(!contient_octets(&chaines(&pdf), b"Secret"));
         assert!(texte_page(&pdf).contains('1'));
+    }
+
+    #[test]
+    fn une_zone_de_mot_garde_les_lignes_voisines_qu_elle_effleure() {
+        // « Secret 1 » (ligne de base 720), « Voisin » juste dessous (696) et « Dessus » juste
+        // dessus (744) : des lignes serrées, en Helvetica 24. Le cadre du mot trouvé déborde un peu
+        // sur leurs boîtes (de la descente à la montée), pas sur le milieu de leurs lettres.
+        let pdf = document_modifie("Secret", |document, page| {
+            ajouter_contenu(
+                document,
+                page,
+                "BT /F1 24 Tf 72 696 Td (Voisin) Tj ET BT /F1 24 Tf 72 744 Td (Dessus) Tj ET",
+            );
+        });
+        let cadre = zone_points(70.0, 710.0, 145.0, 745.0);
+        let (trouve, rapport) = caviarder(
+            Arc::new(pdf.clone()),
+            "essai.pdf",
+            &[PageACaviarder {
+                page: 0,
+                zones: Vec::new(),
+                mots: vec![cadre],
+            }],
+            ModeCaviardage::Texte,
+        )
+        .unwrap();
+        assert!(rapport.pages_en_image.is_empty());
+        assert!(!contient_octets(&chaines(&trouve), b"Secret"));
+        let reste = texte_page(&trouve);
+        assert!(
+            reste.contains("Voisin") && reste.contains("Dessus") && reste.contains('1'),
+            "{reste}"
+        );
+        // Le même cadre tracé à la main retire tout ce qu'il touche, lignes voisines comprises.
+        let (trace, _) = caviarder_page(pdf, vec![cadre], ModeCaviardage::Texte);
+        let reste = texte_page(&trace);
+        assert!(
+            !reste.contains("Voisin") && !reste.contains("Dessus"),
+            "{reste}"
+        );
+        // En image, le cadre du mot est noirci comme les autres.
+        let (image, rapport) = caviarder(
+            Arc::new(trouve),
+            "essai.pdf",
+            &[PageACaviarder {
+                page: 0,
+                zones: Vec::new(),
+                mots: vec![cadre],
+            }],
+            ModeCaviardage::Image,
+        )
+        .unwrap();
+        assert_eq!(rapport.pages_en_image, [1]);
+        let (l, _, pixels) = rendu::pixels_page(Arc::new(image), "e.pdf", 0, 72).unwrap();
+        let (x, y) = (100_usize, 842 - 727_usize);
+        assert!(pixels[(y * l as usize + x) * 3] < 40);
     }
 
     #[test]

@@ -1089,7 +1089,7 @@ fn corriger(document: &mut Document, annotations: &[Annotation]) -> Result<(), E
                 .iter()
                 .map(|z| en_page(vers_page, hauteur, z))
                 .collect();
-            if caviardage::nettoyer_page(document, page, &zones, Nettoyage::Blanc).is_none() {
+            if caviardage::nettoyer_page(document, page, &zones, &[], Nettoyage::Blanc).is_none() {
                 couvrir_de_blanc(document, page, hauteur, &blancs)?;
             }
         }
@@ -1116,7 +1116,7 @@ fn corriger(document: &mut Document, annotations: &[Annotation]) -> Result<(), E
                 couvertures.push(*zone);
             }
         }
-        if caviardage::nettoyer_page(document, page, &bandes, Nettoyage::Texte).is_none() {
+        if caviardage::nettoyer_page(document, page, &bandes, &[], Nettoyage::Texte).is_none() {
             couvrir_de_blanc(document, page, hauteur, &couvertures)?;
         }
         for correction in corrections {

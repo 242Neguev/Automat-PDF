@@ -556,8 +556,10 @@ export const textes = {
     caviarder: {
       titre: "Masquer des passages",
       description: "Noircir pour de bon (caviarder)",
-      sousTitre: "Noircir des passages (nom, montant, adresse…) : le texte, les images et les dessins qui sont dessous sont vraiment supprimés du fichier.",
-      motsCles: "caviarder masquer cacher noircir effacer anonymiser censurer confidentiel rgpd",
+      sousTitre:
+        "Noircir des passages (nom, montant, adresse…), tracés à la main ou trouvés d'un coup (un nom, les e-mails, les téléphones, les IBAN) : le texte, les images et les dessins qui sont dessous sont vraiment supprimés du fichier.",
+      motsCles:
+        "caviarder masquer cacher noircir effacer anonymiser censurer confidentiel rgpd rechercher chercher trouver nom e-mail email adresse téléphone iban rib sécurité sociale numéro",
     },
     motDePasse: {
       titre: "Mot de passe",
@@ -962,6 +964,32 @@ export const textes = {
     choisir: "Choisir le PDF…",
     autre: "Choisir un autre PDF…",
     aide: "Tracez à la souris un rectangle sur chaque passage à masquer ; la croix rouge d'une zone la retire.",
+    recherche: {
+      titre: "Rechercher et masquer",
+      aide: "Trouvez dans tout le document un mot, un nom ou des numéros : ils sont tous masqués d'un coup.",
+      terme: "Mot, nom ou expression",
+      plusieurs: "Plusieurs à la fois : séparez-les par un point-virgule.",
+      exemple: "Dupont ; Martin ; 06 12 34 56 78",
+      chercher: "Chercher",
+      retirerTerme: (terme: string) => `Ne plus chercher « ${terme} »`,
+      compte: (nom: string, nombre: number) => `${nom} (${nombre})`,
+      entiers: "Mots entiers seulement",
+      entiersAide: "« Paul » ne trouve alors pas « Paulette ».",
+      motifs: "Les numéros, reconnus à leur forme",
+      noms: { email: "Adresses e-mail", telephone: "Numéros de téléphone", iban: "IBAN et RIB", secu: "Numéros de sécurité sociale" },
+      lecture: (faites: number, total: number) => `Lecture du texte : page ${faites} sur ${total}…`,
+      trouves: (nombre: number) =>
+        nombre === 0 ? "Rien n'a été trouvé." : `${nombre} passage${nombre > 1 ? "s" : ""} trouvé${nombre > 1 ? "s" : ""}, encadré${nombre > 1 ? "s" : ""} d'orange : vérifiez chaque page.`,
+      allerPage: (page: number) => `Voir la page ${page}`,
+      surCettePage: "Sur cette page (une croix laisse le passage visible) :",
+      ecarter: "Ne pas masquer ce passage",
+      cache: (texte: string) => `Masqué : ${texte} — un clic le laisse visible`,
+      remettre: (nombre: number) => (nombre > 1 ? `Masquer à nouveau les ${nombre} passages laissés visibles` : "Masquer à nouveau le passage laissé visible"),
+      sansTexte: (pages: string, toutes: boolean) =>
+        toutes
+          ? "Ce PDF n'a pas de texte (pages numérisées ?) : rien n'y est cherché. L'outil « Reconnaître le texte » lui en donne un ; sinon, tracez les zones à la main."
+          : `Pages sans texte (numérisées ?) : ${pages}. Rien n'y est cherché ; l'outil « Reconnaître le texte » leur en donne un, ou tracez-y les zones à la main.`,
+    },
     retirer: "Retirer cette zone",
     viderPage: "Effacer les zones de la page",
     zones: (page: number, total: number) => `${page} zone${page > 1 ? "s" : ""} sur cette page · ${total} en tout`,
@@ -975,7 +1003,7 @@ export const textes = {
       image: "Le plus sûr : chaque page concernée devient une image, zones noircies ; son texte n'est plus sélectionnable.",
     },
     garanties: "Signets, informations du document et champs de formulaire sont aussi retirés.",
-    raison: "Tracez d'abord au moins une zone sur la page.",
+    raison: "Tracez d'abord une zone sur la page, ou cherchez un passage à masquer.",
     creer: "Créer le PDF masqué…",
     nomFichier: (base: string) => `${base} - passages masqués.pdf`,
     cree: "PDF masqué enregistré",
