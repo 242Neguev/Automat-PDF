@@ -1,28 +1,25 @@
+// Numéros, en-tête, filigrane : en-tête et pied de page (numéros de page, date, nom du fichier,
+// numéros Bates), tampon ou filigrane (texte ou image), sur les pages choisies, avec un aperçu
+// fidèle de la page.
 import { useEffect, useMemo, useState } from "react";
-import {
-  ActionIcon,
-  Badge,
-  Box,
-  Group,
-  Loader,
-  NumberInput,
-  Paper,
-  SegmentedControl,
-  Select,
-  SimpleGrid,
-  Slider,
-  Stack,
-  Switch,
-  Text,
-  TextInput,
-  Title,
-  Tooltip,
-  UnstyledButton,
-} from "@mantine/core";
+import { ActionIcon, Box, Group, Loader, Paper, SegmentedControl, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { IconChevronLeft, IconChevronRight, IconStack2 } from "@tabler/icons-react";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { apercuMarques, marquerPdf, pagesPdf, type OptionsMarques, type OptionsNumeros, type OptionsTampon, type Position } from "../../coeur";
+import { apercuMarques, marquerPdf, pagesPdf, type OptionsBates, type OptionsMarques, type OptionsTampon } from "../../coeur";
 import { aCote, nomDe } from "../../donnees/chemins";
+import {
+  batesDeDepart,
+  dateDuJour,
+  DEPART,
+  enTeteEnvoye,
+  garderSuiteBates,
+  lireSuiteBates,
+  numeroBates,
+  suiteApres,
+  ZONES_DE_DEPART,
+  type SuiteBates,
+  type Zones,
+} from "../../donnees/marques";
 import { pagesSelon, type ChoixPages } from "../../donnees/plages";
 import { textes } from "../../textes";
 import Action from "../commun/Action";
@@ -31,44 +28,23 @@ import { useFichiersRecus } from "../commun/reception";
 import Resultat, { type Cree } from "../commun/Resultat";
 import { signalerErreur } from "../commun/signalerErreur";
 import { ZoneFichier } from "../commun/ZoneFichier";
+import EnTetePied, { type ReglagesEnTete } from "./EnTetePied";
+import TamponFiligrane from "./TamponFiligrane";
 
 const t = textes.marques;
-const POSITIONS: Position[] = ["haut-gauche", "haut-centre", "haut-droite", "bas-gauche", "bas-centre", "bas-droite"];
 const LARGEUR_APERCU = 420;
 
-/** Choix de la position du numéro : une page schématique avec six emplacements. */
-function ChoixPosition({ valeur, onValeur }: { valeur: Position; onValeur: (position: Position) => void }) {
-  return (
-    <Box w={96} h={124} p={6} style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 3, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-      {[POSITIONS.slice(0, 3), POSITIONS.slice(3)].map((rangee, i) => (
-        <SimpleGrid key={i} cols={3} spacing={4}>
-          {rangee.map((position) => (
-            <Tooltip key={position} label={t.positions[position]} withArrow>
-              <UnstyledButton
-                aria-label={t.positions[position]}
-                aria-pressed={position === valeur}
-                onClick={() => onValeur(position)}
-                h={18}
-                style={{
-                  borderRadius: 2,
-                  background: position === valeur ? "var(--mantine-color-eau-6)" : "var(--automat-neutre)",
-                }}
-              />
-            </Tooltip>
-          ))}
-        </SimpleGrid>
-      ))}
-    </Box>
-  );
-}
-
-/** Numéros et tampon : numéros de page, tampon ou filigrane, avec un aperçu fidèle de la page. */
 export default function NumerosTampon() {
   const [source, setSource] = useState<{ chemin: string; nom: string; pages: number } | null>(null);
-  const [avecNumeros, setAvecNumeros] = useState(true);
-  const [numeros, setNumeros] = useState<OptionsNumeros>({ format: "page-n-sur-total", position: "bas-centre", taille: 10, premier: 1, margeMm: 10 });
+  const [avecEnTete, setAvecEnTete] = useState(true);
+  const [zones, setZones] = useState<Zones>(ZONES_DE_DEPART);
+  const [reglages, setReglages] = useState<ReglagesEnTete>({ taille: 10, premier: 1, margeMm: 10 });
+  const [suite, setSuite] = useState<SuiteBates | null>(() => lireSuiteBates());
+  const [bates, setBates] = useState<OptionsBates>(() => batesDeDepart(suite));
+  const [date] = useState(() => dateDuJour());
   const [avecTampon, setAvecTampon] = useState(false);
-  const [tampon, setTampon] = useState<OptionsTampon>({ texte: "COPIE", style: "filigrane", couleur: "gris", opacite: 0.25 });
+  const [tampon, setTampon] = useState<OptionsTampon>({ texte: "COPIE", image: null, style: "filigrane", couleur: "gris", ...DEPART.filigrane, dessous: false });
+  const [enImage, setEnImage] = useState(false);
   const [choix, setChoix] = useState<ChoixPages>("toutes");
   const [plages, setPlages] = useState("2-");
   const [page, setPage] = useState(0);
@@ -76,12 +52,15 @@ export default function NumerosTampon() {
   const [enCours, setEnCours] = useState(false);
   const [cree, setCree] = useState<Cree | null>(null);
   const selection = source ? pagesSelon(choix, plages, source.pages, page) : null;
+  const pagesChoisies = selection && "pages" in selection ? selection.pages : null;
+  const enTete = useMemo(() => (avecEnTete ? enTeteEnvoye(zones, reglages, bates, date) : null), [avecEnTete, zones, reglages, bates, date]);
+  // Une image pas encore choisie ne pose rien ; un texte ne garde pas l'image choisie avant.
+  const tamponEnvoye = useMemo(() => (!avecTampon ? null : enImage ? (tampon.image ? tampon : null) : { ...tampon, image: null }), [avecTampon, enImage, tampon]);
+  const aDessiner = (enTete !== null && enTete.zones.length > 0) || tamponEnvoye !== null;
   const options: OptionsMarques | null = useMemo(
-    () =>
-      (avecNumeros || avecTampon) && selection && "pages" in selection
-        ? { numeros: avecNumeros ? numeros : null, tampon: avecTampon ? tampon : null, pages: selection.pages }
-        : null,
-    [avecNumeros, avecTampon, numeros, tampon, selection && "pages" in selection ? selection.pages.join(",") : null],
+    () => (aDessiner && pagesChoisies ? { enTete, tampon: tamponEnvoye, pages: pagesChoisies } : null),
+    // Les pages choisies, par leur liste : `selection` est recalculée à chaque rendu.
+    [aDessiner, enTete, tamponEnvoye, pagesChoisies?.join(",")],
   );
 
   // Aperçu fidèle de la page affichée, recalculé peu après chaque changement.
@@ -130,7 +109,17 @@ export default function NumerosTampon() {
     setCree(null);
     try {
       await marquerPdf(source.chemin, options, sortie);
-      setCree({ titre: t.cree, chemin: sortie });
+      const details: string[] = [];
+      if (options.enTete?.bates) {
+        // La suite des numéros Bates : gardée, et proposée pour le prochain PDF.
+        const nombre = options.pages.length > 0 ? options.pages.length : source.pages;
+        const nouvelle = suiteApres(options.enTete.bates, nombre, source.nom);
+        details.push(t.batesCrees(numeroBates(options.enTete.bates, options.enTete.bates.premier), nouvelle.dernier), t.batesSuivant(nouvelle.suivant));
+        garderSuiteBates(nouvelle);
+        setSuite(nouvelle);
+        setBates((actuels) => ({ ...actuels, premier: nouvelle.suivant }));
+      }
+      setCree({ titre: t.cree, chemin: sortie, details: details.length > 0 ? details : undefined });
     } catch (e) {
       signalerErreur(e);
     } finally {
@@ -138,8 +127,15 @@ export default function NumerosTampon() {
     }
   }
 
-  const changerTampon = (modification: Partial<OptionsTampon>) => setTampon((actuel) => ({ ...actuel, ...modification }));
-  const raison = !source ? t.raisons.pdf : !avecNumeros && !avecTampon ? t.rien : !options ? t.raisons.pages : null;
+  const raison = !source
+    ? t.raisons.pdf
+    : avecTampon && enImage && !tampon.image && !(enTete && enTete.zones.length > 0)
+      ? t.raisons.image
+      : !aDessiner
+        ? t.rien
+        : !options
+          ? t.raisons.pages
+          : null;
 
   return (
     <Stack gap="md">
@@ -156,76 +152,26 @@ export default function NumerosTampon() {
       {/* Fenêtre étroite (portable) : l'aperçu passe sous les réglages au lieu de les écraser. */}
       <Group align="flex-start" gap="lg">
         <Stack gap="md" style={{ flex: "1 1 340px", minWidth: 0 }} maw={620}>
-          <Paper withBorder p="md">
-            <Stack gap="sm">
-              <Switch label={<Title order={5}>{t.numeros}</Title>} checked={avecNumeros} onChange={(e) => setAvecNumeros(e.currentTarget.checked)} />
-              {avecNumeros && (
-                <Group align="flex-start" gap="lg">
-                  <Stack gap={4}>
-                    <Text size="sm" fw={500}>
-                      {t.position}
-                    </Text>
-                    <ChoixPosition valeur={numeros.position} onValeur={(position) => setNumeros((n) => ({ ...n, position }))} />
-                  </Stack>
-                  <Stack gap="xs" style={{ flex: 1 }}>
-                    <Select
-                      label={t.format}
-                      value={numeros.format}
-                      allowDeselect={false}
-                      onChange={(format) => format && setNumeros((n) => ({ ...n, format: format as OptionsNumeros["format"] }))}
-                      data={(Object.keys(t.formats) as OptionsNumeros["format"][]).map((value) => ({ value, label: t.formats[value] }))}
-                    />
-                    <Group grow>
-                      <NumberInput label={t.taille} min={6} max={36} value={numeros.taille} onChange={(v) => typeof v === "number" && setNumeros((n) => ({ ...n, taille: v }))} />
-                      <NumberInput label={t.premier} min={0} value={numeros.premier} onChange={(v) => typeof v === "number" && setNumeros((n) => ({ ...n, premier: v }))} />
-                    </Group>
-                  </Stack>
-                </Group>
-              )}
-            </Stack>
-          </Paper>
+          <EnTetePied
+            actif={avecEnTete}
+            onActif={setAvecEnTete}
+            zones={zones}
+            onZones={setZones}
+            reglages={reglages}
+            onReglages={setReglages}
+            bates={bates}
+            onBates={setBates}
+            suite={suite}
+          />
 
-          <Paper withBorder p="md">
-            <Stack gap="sm">
-              <Switch label={<Title order={5}>{t.tampon}</Title>} checked={avecTampon} onChange={(e) => setAvecTampon(e.currentTarget.checked)} />
-              {avecTampon && (
-                <>
-                  <TextInput label={t.texte} value={tampon.texte} onChange={(e) => changerTampon({ texte: e.currentTarget.value })} />
-                  <Group gap={6}>
-                    {t.suggestions.map((suggestion) => (
-                      <Badge key={suggestion} variant={suggestion === tampon.texte ? "filled" : "light"} style={{ cursor: "pointer" }} onClick={() => changerTampon({ texte: suggestion })}>
-                        {suggestion}
-                      </Badge>
-                    ))}
-                  </Group>
-                  <SegmentedControl
-                    value={tampon.style}
-                    onChange={(style) => changerTampon({ style: style as OptionsTampon["style"], opacite: style === "filigrane" ? 0.25 : 0.9 })}
-                    data={(["filigrane", "tampon"] as const).map((value) => ({ value, label: t.styles[value] }))}
-                  />
-                  <Group align="flex-end" gap="lg">
-                    <Stack gap={4}>
-                      <Text size="sm" fw={500}>
-                        {t.couleur}
-                      </Text>
-                      <SegmentedControl
-                        size="xs"
-                        value={tampon.couleur}
-                        onChange={(couleur) => changerTampon({ couleur: couleur as OptionsTampon["couleur"] })}
-                        data={(["gris", "rouge", "bleu", "vert"] as const).map((value) => ({ value, label: t.couleurs[value] }))}
-                      />
-                    </Stack>
-                    <Stack gap={4} style={{ flex: 1 }} miw={160}>
-                      <Text size="sm" fw={500}>
-                        {t.opacite}
-                      </Text>
-                      <Slider min={10} max={100} step={5} value={Math.round(tampon.opacite * 100)} onChange={(v) => changerTampon({ opacite: v / 100 })} label={(v) => `${v} %`} />
-                    </Stack>
-                  </Group>
-                </>
-              )}
-            </Stack>
-          </Paper>
+          <TamponFiligrane
+            actif={avecTampon}
+            onActif={setAvecTampon}
+            tampon={tampon}
+            onTampon={(modification) => setTampon((actuel) => ({ ...actuel, ...modification }))}
+            enImage={enImage}
+            onEnImage={setEnImage}
+          />
 
           <Paper withBorder p="md">
             <Stack gap="xs">
@@ -251,7 +197,7 @@ export default function NumerosTampon() {
         </Stack>
 
         {source && (
-          <Paper withBorder p="md" data-apercu-marques>
+          <Paper withBorder p="md" data-apercu-marques style={{ position: "sticky", top: 12 }}>
             <Stack gap="xs" align="center">
               <Group justify="space-between" w="100%">
                 <Title order={5}>{t.apercu}</Title>

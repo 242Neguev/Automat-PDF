@@ -465,15 +465,34 @@ pub fn imposer_pdf(
     )
 }
 
-/// Enregistre dans `sortie` le PDF avec numéros de page et tampon sur les pages choisies.
+/// L'image du filigrane, s'il en a une (PNG, JPG), lue et décodée.
+fn image_du_filigrane(options: &OptionsMarques) -> Result<Option<images::ImagePdf>, Erreur> {
+    match options
+        .tampon
+        .as_ref()
+        .and_then(|tampon| tampon.image.as_deref())
+    {
+        Some(chemin) => Ok(Some(images::image_decodee(
+            &fichiers::lire(chemin, Nature::Image)?,
+            &nom_de(chemin),
+        )?)),
+        None => Ok(None),
+    }
+}
+
+/// Enregistre dans `sortie` le PDF avec en-tête, pied de page, tampon et filigrane sur les pages
+/// choisies ; {{Fichier}} devient le nom du PDF d'origine, sans « .pdf ».
 pub fn marquer_pdf(chemin: &str, options: &OptionsMarques, sortie: &str) -> Result<(), Erreur> {
     let octets = memoire::pdf(chemin)?;
-    let mut document = pdf::charger(&octets, &nom_de(chemin))?;
-    marques::marquer(&mut document, options)?;
+    let nom = nom_de(chemin);
+    let mut document = pdf::charger(&octets, &nom)?;
+    let image = image_du_filigrane(options)?;
+    marques::marquer(&mut document, options, sans_extension(&nom), image)?;
     fichiers::enregistrer(sortie, &pdf::ecrire(document)?)
 }
 
-/// Aperçu (JPEG) d'une page avec son numéro et son tampon, tels qu'ils seront dans le document.
+/// Aperçu (JPEG) d'une page avec son en-tête, son pied de page, son tampon et son filigrane, tels
+/// qu'ils seront dans le document.
 pub fn apercu_marques(
     chemin: &str,
     page: usize,
@@ -497,7 +516,16 @@ pub fn apercu_marques(
     )?;
     let mut document = pdf::charger(&seule, &nom)?;
     if let (Some(numero), Some(&id)) = (numero, document.get_pages().values().next()) {
-        marques::marquer_page(&mut document, id, options, numero)?;
+        let image =
+            image_du_filigrane(options)?.map(|image| marques::ajouter_image(&mut document, image));
+        marques::marquer_page(
+            &mut document,
+            id,
+            options,
+            numero,
+            sans_extension(&nom),
+            image,
+        )?;
     }
     rendu::image_page(
         Arc::new(pdf::ecrire(document)?),

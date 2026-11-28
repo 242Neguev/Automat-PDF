@@ -9,8 +9,10 @@ interface Props {
   description?: string;
   valeur: string;
   onValeur: (valeur: string) => void;
-  /** Colonnes de la liste importée, à ajouter d'un clic ; vide sans liste. */
-  colonnes: string[];
+  /** Colonnes de la liste importée (ou champs), à ajouter d'un clic ; vide sans liste. */
+  colonnes: readonly string[];
+  /** Ce qui précède les colonnes à ajouter ; d'office « Ajouter une colonne de la liste : ». */
+  invite?: string;
   /** Ce que donne le modèle pour la première personne (« Bulletin DUPONT Jean.pdf »). */
   exemple?: string;
   multiligne?: boolean;
@@ -20,7 +22,7 @@ interface Props {
  * Texte à balises ({{NOM}}, {{Prénom}}…) : les colonnes de la liste s'y ajoutent d'un clic, là où
  * se trouve le curseur, sans rien taper entre accolades.
  */
-export default function ChampModele({ label, description, valeur, onValeur, colonnes, exemple, multiligne }: Props) {
+export default function ChampModele({ label, description, valeur, onValeur, colonnes, invite = t.inserer, exemple, multiligne }: Props) {
   const champ = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   function ajouter(colonne: string) {
@@ -49,7 +51,7 @@ export default function ChampModele({ label, description, valeur, onValeur, colo
       {colonnes.length > 0 && (
         <Group gap={6} data-colonnes-modele>
           <Text size="xs" c="dimmed">
-            {t.inserer}
+            {invite}
           </Text>
           {colonnes.map((colonne) => (
             <Badge key={colonne} component="button" type="button" variant="light" style={{ cursor: "pointer", textTransform: "none" }} onClick={() => ajouter(colonne)}>

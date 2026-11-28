@@ -41,6 +41,10 @@ describe("recherche d'une tâche", () => {
     expect(trouver("ajouter une signature")?.[0]).toBe("signature");
     expect(trouver("insérer une signature")).toEqual(["signature"]);
     expect(trouver("ajouter un tampon")?.[0]).toBe("marques");
+    expect(trouver("pied de page")).toEqual(["marques"]);
+    expect(trouver("en-tête")).toEqual(["marques"]);
+    expect(trouver("numérotation bates")).toEqual(["marques"]);
+    expect(trouver("filigrane logo")).toEqual(["marques"]);
   });
 
   it("accepte un début de mot et un pluriel", () => {

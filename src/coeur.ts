@@ -140,34 +140,58 @@ export const imposerPdf = (chemin: string, disposition: Disposition, repeter: bo
 /** Contenu brut d'une image, pour l'afficher telle quelle. */
 export const lireImage = (chemin: string) => invoke<ArrayBuffer>("lire_image", { chemin });
 
+/** Zone de l'en-tête ou du pied de page. */
 export type Position = "haut-gauche" | "haut-centre" | "haut-droite" | "bas-gauche" | "bas-centre" | "bas-droite";
 
-export interface OptionsNumeros {
-  format: "n" | "page-n" | "page-n-sur-total" | "n-sur-total";
-  position: Position;
+/** Emplacement d'un tampon ou d'un filigrane : le centre de la page, ou l'un de ses bords. */
+export type Emplacement = "haut-gauche" | "haut-centre" | "haut-droite" | "milieu-gauche" | "centre" | "milieu-droite" | "bas-gauche" | "bas-centre" | "bas-droite";
+
+/** Numéros Bates : préfixe, numéro sur un nombre fixe de chiffres, suffixe (« DOSSIER-000123 »). */
+export interface OptionsBates {
+  prefixe: string;
+  chiffres: number;
+  suffixe: string;
+  premier: number;
+}
+
+/** En-tête et pied de page : le texte de chaque zone, avec ses champs {{Page}}, {{Total}}, {{Date}}, {{Fichier}}, {{Bates}}. */
+export interface OptionsEnTete {
+  zones: { position: Position; texte: string }[];
   taille: number;
   premier: number;
   margeMm: number;
+  /** Ce que devient {{Date}} : la date du jour (« 28/11/2026 »). */
+  date: string;
+  bates: OptionsBates | null;
 }
 
 export interface OptionsTampon {
   texte: string;
+  /** Image (PNG, JPG) posée à la place du texte : son chemin. */
+  image: string | null;
   style: "filigrane" | "tampon";
-  couleur: "gris" | "rouge" | "bleu" | "vert";
+  couleur: "gris" | "noir" | "rouge" | "bleu" | "vert";
   opacite: number;
+  emplacement: Emplacement;
+  /** Inclinaison en degrés (sens inverse des aiguilles d'une montre) ; null : la diagonale de la page. */
+  angle: number | null;
+  /** Taille, de 0,05 à 1 : la part de la page traversée (filigrane, image), ou celle du texte d'un tampon. */
+  taille: number;
+  /** Sous le contenu de la page plutôt que par-dessus. */
+  dessous: boolean;
 }
 
 export interface OptionsMarques {
-  numeros: OptionsNumeros | null;
+  enTete: OptionsEnTete | null;
   tampon: OptionsTampon | null;
   /** Pages concernées (à partir de 0) ; vide : toutes. */
   pages: number[];
 }
 
-/** Enregistre dans `sortie` le PDF avec numéros de page et tampon. */
+/** Enregistre dans `sortie` le PDF avec en-tête, pied de page, tampon et filigrane. */
 export const marquerPdf = (chemin: string, options: OptionsMarques, sortie: string) => invoke<void>("marquer_pdf", { chemin, options, sortie });
 
-/** Aperçu (JPEG) d'une page avec son numéro et son tampon. */
+/** Aperçu (JPEG) d'une page avec son en-tête, son pied de page, son tampon et son filigrane. */
 export const apercuMarques = (chemin: string, page: number, options: OptionsMarques, largeur: number) =>
   invoke<ArrayBuffer>("apercu_marques", { chemin, page, options, largeur });
 
