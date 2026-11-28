@@ -1,11 +1,73 @@
-// Pages du document en cours d'organisation : déplacements, rotations et sélection.
+// Pages du document en cours d'organisation : déplacements, rotations, sélection, pages blanches
+// ajoutées et pages remplacées.
+import type { FormatPage } from "../../coeur";
 
-/** Une page du document : la page `page` (à partir de 0) de la source `source`, tournée de `rotation` degrés. */
+/**
+ * Une page du document : la page `page` (à partir de 0) de la source `source`, tournée de
+ * `rotation` degrés ; ou une page blanche ajoutée (`blanche`), qui n'a pas de source.
+ */
 export interface PageTravail {
   id: string;
   source: number;
   page: number;
   rotation: number;
+  /** Taille de la page telle qu'elle s'affiche dans son PDF (points), sans la rotation ajoutée ici. */
+  format: FormatPage;
+  blanche?: boolean;
+}
+
+/** Format A4, en points : celui d'une page blanche qui n'a pas de voisine. */
+export const A4: FormatPage = { largeur: 595.28, hauteur: 841.89 };
+
+/** Taille de la page telle qu'elle s'affiche ici, rotation ajoutée comprise. */
+export function formatAffiche(page: PageTravail): FormatPage {
+  return page.rotation % 180 === 0 ? page.format : { largeur: page.format.hauteur, hauteur: page.format.largeur };
+}
+
+/**
+ * Ajoute une page blanche (identifiant `id`) après la dernière page choisie, ou à la fin sans
+ * choix ; elle a la taille de la page qu'elle suit, telle qu'elle s'affiche.
+ */
+export function insererBlanche(pages: PageTravail[], ids: Set<string>, id: string): PageTravail[] {
+  let position = pages.length;
+  for (let i = pages.length - 1; i >= 0; i--) {
+    if (ids.has(pages[i].id)) {
+      position = i + 1;
+      break;
+    }
+  }
+  const voisine = pages[position - 1] ?? pages[position];
+  const blanche: PageTravail = { id, source: -1, page: 0, rotation: 0, format: voisine ? formatAffiche(voisine) : A4, blanche: true };
+  return [...pages.slice(0, position), blanche, ...pages.slice(position)];
+}
+
+/**
+ * Remplace les pages choisies par `nouvelles` : une pour une, dans l'ordre, quand il y en a
+ * autant ; sinon, les nouvelles pages prennent la place de la première page choisie et les autres
+ * pages choisies sont retirées.
+ */
+export function remplacer(pages: PageTravail[], ids: Set<string>, nouvelles: PageTravail[]): PageTravail[] {
+  const premiere = pages.findIndex((page) => ids.has(page.id));
+  if (premiere < 0) return pages;
+  if (pages.filter((page) => ids.has(page.id)).length === nouvelles.length) {
+    let suivante = 0;
+    return pages.map((page) => (ids.has(page.id) ? nouvelles[suivante++] : page));
+  }
+  return pages.flatMap((page, i) => (i === premiere ? nouvelles : ids.has(page.id) ? [] : [page]));
+}
+
+/**
+ * Les pages (positions à partir de 1) dites dans une phrase : « la page 3 », « les pages 3 et 4 »,
+ * « les pages 3 à 5 », « les pages 2, 5 et 7 », au-delà de quatre pages éparses « les 9 pages
+ * sélectionnées ».
+ */
+export function designation(positions: number[]): string {
+  const numeros = [...new Set(positions)].sort((a, b) => a - b);
+  const dernier = numeros[numeros.length - 1];
+  if (numeros.length === 1) return `la page ${dernier}`;
+  if (numeros.length > 2 && dernier - numeros[0] === numeros.length - 1) return `les pages ${numeros[0]} à ${dernier}`;
+  if (numeros.length <= 4) return `les pages ${numeros.slice(0, -1).join(", ")} et ${dernier}`;
+  return `les ${numeros.length} pages sélectionnées`;
 }
 
 /**

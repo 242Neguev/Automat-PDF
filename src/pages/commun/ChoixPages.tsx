@@ -22,6 +22,8 @@ interface Props {
   /** Page montrée en grand (à partir de 0). */
   vue: number;
   onVue: (page: number) => void;
+  /** Hauteur déjà prise autour du choix (fenêtre de dialogue, ses boutons), en pixels : la page en grand rapetisse d'autant. */
+  hauteurPrise?: number;
 }
 
 /** Côté du carré de la page en grand, à côté des vignettes : assez pour la lire, sans dépasser la fenêtre. */
@@ -35,7 +37,7 @@ export function cotePleinEcran(largeur: number, hauteur: number): number {
 }
 
 /** Les vignettes à cocher et la page en grand ; les pages choisies restent dans l'ordre du document. */
-export default function ChoixPages({ chemin, total, choisies, onChoisies, vue, onVue }: Props) {
+export default function ChoixPages({ chemin, total, choisies, onChoisies, vue, onVue, hauteurPrise = 0 }: Props) {
   const [taille, setTaille] = useState<Taille>("moyenne");
   const [saisie, setSaisie] = useState(() => ecrirePlages(choisies));
   const [erreur, setErreur] = useState<string | null>(null);
@@ -47,7 +49,7 @@ export default function ChoixPages({ chemin, total, choisies, onChoisies, vue, o
   const choisieVue = ensemble.has(vue);
   const cote = TAILLES[taille];
   const finesse = Math.min(2, window.devicePixelRatio || 1);
-  const enGrand = coteEnGrand(fenetre.largeur, fenetre.hauteur);
+  const enGrand = coteEnGrand(fenetre.largeur, fenetre.hauteur - hauteurPrise);
   const pleinEcran = cotePleinEcran(fenetre.largeur, fenetre.hauteur);
 
   // La liste tapée suit les clics ; pendant la frappe, elle reste telle qu'on l'écrit.

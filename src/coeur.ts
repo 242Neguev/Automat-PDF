@@ -31,12 +31,11 @@ export interface FormatPage {
   hauteur: number;
 }
 
-/** Une page à reprendre : un PDF, sa page (à partir de 0) et la rotation ajoutée (degrés, sens horaire). */
-export interface PageChoisie {
-  chemin: string;
-  page: number;
-  rotation: number;
-}
+/**
+ * Une page à reprendre : un PDF, sa page (à partir de 0) et la rotation ajoutée (degrés, sens
+ * horaire) ; ou une page blanche ajoutée, de la taille donnée (points).
+ */
+export type PageChoisie = { chemin: string; page: number; rotation: number } | { blanche: FormatPage; rotation: number };
 
 /** Taille de chaque page d'un PDF. */
 export const pagesPdf = (chemin: string) => invoke<FormatPage[]>("pages_pdf", { chemin });

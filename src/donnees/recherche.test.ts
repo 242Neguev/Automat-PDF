@@ -34,6 +34,13 @@ describe("recherche d'une tâche", () => {
     expect(trouver("supprimer l'auteur du pdf")).toEqual(["informationsCachees"]);
     expect(trouver("excel")).toEqual(["officeEnPdf"]);
     expect(trouver("recto verso")).toEqual(["intercaler"]);
+    expect(trouver("ajouter une page blanche")).toEqual(["organiser"]);
+    expect(trouver("insérer une page vierge")).toEqual(["organiser"]);
+    expect(trouver("remplacer une page")).toEqual(["organiser"]);
+    // Les verbes de tous les jours ne font pas passer « Organiser » devant l'outil de la chose cherchée.
+    expect(trouver("ajouter une signature")?.[0]).toBe("signature");
+    expect(trouver("insérer une signature")).toEqual(["signature"]);
+    expect(trouver("ajouter un tampon")?.[0]).toBe("marques");
   });
 
   it("accepte un début de mot et un pluriel", () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { intercaler } from "../intercaler/ordre";
-import { COTE_APERCU, coteApercu, deplacer, pivoter, plage, type PageTravail } from "./pages";
+import { A4, COTE_APERCU, coteApercu, deplacer, designation, formatAffiche, insererBlanche, pivoter, plage, remplacer, type PageTravail } from "./pages";
 
-const doc = (n: number): PageTravail[] => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, source: 0, page: i, rotation: 0 }));
+const doc = (n: number): PageTravail[] => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, source: 0, page: i, rotation: 0, format: A4 }));
 const ids = (pages: PageTravail[]) => pages.map((page) => page.id).join(" ");
 
 describe("organisation des pages", () => {
@@ -20,6 +20,45 @@ describe("organisation des pages", () => {
     const tournees = pivoter(pivoter(doc(2), new Set(["p2"]), -1), new Set(["p1", "p2"]), 1);
     expect(tournees.map((page) => page.rotation)).toEqual([90, 0]);
     expect(pivoter(doc(1), new Set(["p1"]), -1)[0].rotation).toBe(270);
+  });
+
+  it("ajoute une page blanche après la sélection, à la taille de la page qu'elle suit", () => {
+    const paysage = { largeur: 842, hauteur: 595 };
+    const pages = doc(4).map((page) => (page.id === "p2" ? { ...page, format: paysage } : page.id === "p3" ? { ...page, rotation: 90 } : page));
+    // Après la dernière page choisie, même éparse.
+    const apresP2 = insererBlanche(pages, new Set(["p2", "p1"]), "b");
+    expect(ids(apresP2)).toBe("p1 p2 b p3 p4");
+    expect(apresP2[2]).toMatchObject({ blanche: true, source: -1, rotation: 0, format: paysage });
+    // Une page tournée d'un quart de tour donne sa taille telle qu'elle s'affiche.
+    expect(insererBlanche(pages, new Set(["p3"]), "b")[3].format).toEqual({ largeur: A4.hauteur, hauteur: A4.largeur });
+    // Sans sélection : à la fin.
+    expect(ids(insererBlanche(pages, new Set(), "b"))).toBe("p1 p2 p3 p4 b");
+    // Rien avant elle : la taille A4.
+    expect(insererBlanche([], new Set(), "b")[0].format).toEqual(A4);
+    expect(formatAffiche({ ...pages[1], rotation: 270 })).toEqual({ largeur: 595, hauteur: 842 });
+  });
+
+  it("remplace les pages choisies une pour une, ou d'un bloc à la place de la première", () => {
+    const nouvelles = (n: number) => Array.from({ length: n }, (_, i): PageTravail => ({ id: `n${i + 1}`, source: 1, page: i, rotation: 0, format: A4 }));
+    // Autant de pages : une pour une, même éparses.
+    expect(ids(remplacer(doc(5), new Set(["p4", "p2"]), nouvelles(2)))).toBe("p1 n1 p3 n2 p5");
+    // Plus de pages que de pages choisies : à la place de la première.
+    expect(ids(remplacer(doc(5), new Set(["p2"]), nouvelles(3)))).toBe("p1 n1 n2 n3 p3 p4 p5");
+    // Moins : les autres pages choisies sont retirées.
+    expect(ids(remplacer(doc(5), new Set(["p2", "p3", "p4"]), nouvelles(2)))).toBe("p1 n1 n2 p5");
+    expect(ids(remplacer(doc(5), new Set(["p4", "p2"]), nouvelles(1)))).toBe("p1 n1 p3 p5");
+    // Rien de choisi : rien ne change.
+    const pages = doc(3);
+    expect(remplacer(pages, new Set(), nouvelles(1))).toBe(pages);
+  });
+
+  it("dit les pages choisies dans une phrase", () => {
+    expect(designation([4])).toBe("la page 4");
+    expect(designation([5, 3, 4])).toBe("les pages 3 à 5");
+    expect(designation([2, 7])).toBe("les pages 2 et 7");
+    expect(designation([3, 2])).toBe("les pages 2 et 3");
+    expect(designation([2, 5, 7, 9])).toBe("les pages 2, 5, 7 et 9");
+    expect(designation([1, 3, 5, 7, 9])).toBe("les 5 pages sélectionnées");
   });
 
   it("sélectionne une plage dans les deux sens", () => {

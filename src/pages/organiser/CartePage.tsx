@@ -3,8 +3,9 @@ import { ActionIcon, Badge, Group, Paper, Text, Tooltip } from "@mantine/core";
 import { IconMaximize, IconRotate, IconRotateClockwise, IconTrash } from "@tabler/icons-react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import type { FormatPage } from "../../coeur";
 import { textes } from "../../textes";
-import Vignette from "../commun/Vignette";
+import Vignette, { VignetteBlanche } from "../commun/Vignette";
 
 const t = textes.organisation;
 
@@ -16,6 +17,8 @@ interface Props {
   chemin: string;
   /** Page du PDF (à partir de 0) ; absente pour un fichier image. */
   page?: number;
+  /** Page blanche ajoutée, sans fichier : dessinée à cette taille (points). */
+  blanche?: FormatPage;
   /** Texte court du badge (fichier d'origine). */
   legende: string;
   /** Description complète (bulle, lecteurs d'écran). */
@@ -32,7 +35,7 @@ interface Props {
 }
 
 /** Une page (ou une image) à glisser pour la déplacer, avec ses boutons au survol. */
-export default function CartePage({ element, numero, chemin, page, legende, description, couleur, cote, largeur, choisie, onClic, onAgrandir, onPivoter, onSupprimer }: Props) {
+export default function CartePage({ element, numero, chemin, page, blanche, legende, description, couleur, cote, largeur, choisie, onClic, onAgrandir, onPivoter, onSupprimer }: Props) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: element.id });
   // Un bouton ne doit ni changer la sélection ni commencer un déplacement.
   const bouton = (action: () => void) => ({
@@ -67,7 +70,11 @@ export default function CartePage({ element, numero, chemin, page, legende, desc
       {...attributes}
       {...listeners}
     >
-      <Vignette chemin={chemin} page={page} rotation={element.rotation} taille={cote} largeur={largeur} alt={description} />
+      {blanche ? (
+        <VignetteBlanche format={blanche} rotation={element.rotation} taille={cote} alt={description} />
+      ) : (
+        <Vignette chemin={chemin} page={page} rotation={element.rotation} taille={cote} largeur={largeur} alt={description} />
+      )}
       <Group justify="space-between" gap={4} mt={6} wrap="nowrap">
         <Text size="xs" fw={600}>
           {numero}

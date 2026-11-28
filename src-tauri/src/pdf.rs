@@ -4,12 +4,16 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use lopdf::{Dictionary, Document, IncrementalDocument, LoadOptions, Object, ObjectId, dictionary};
+use lopdf::{
+    Dictionary, Document, IncrementalDocument, LoadOptions, Object, ObjectId, Stream, dictionary,
+};
 
 use crate::erreur::Erreur;
 
 /// Attributs qu'une page peut hériter de ses parents dans l'arbre des pages.
 const HERITES: [&[u8]; 4] = [b"Resources", b"MediaBox", b"CropBox", b"Rotate"];
+/// Côtés permis d'une page, en points (ISO 32000, annexe C : de 3 à 14 400 unités).
+const COTE_PAGE: (f32, f32) = (3.0, 14_400.0);
 
 /// Charge un PDF ; un PDF chiffré sans mot de passe d'ouverture (simples restrictions) est
 /// déchiffré, un PDF qui demande un mot de passe est refusé avec un message clair.
@@ -338,6 +342,36 @@ pub fn assembler_pages<T: AsRef<[u8]>>(
         choisies.push(page);
     }
     assembler(objets, &choisies, max_id)
+}
+
+/// Un PDF de pages blanches, une par format (largeur et hauteur en points, dans l'ordre) : les
+/// pages blanches ajoutées dans l'organiseur s'assemblent ensuite comme les pages des autres PDF.
+pub fn pages_blanches(formats: &[(f32, f32)]) -> Result<Vec<u8>, Erreur> {
+    let mut document = Document::with_version("1.7");
+    let arbre = document.new_object_id();
+    let cote = |cote: f32| Object::Real(cote.clamp(COTE_PAGE.0, COTE_PAGE.1));
+    let pages: Vec<Object> = formats
+        .iter()
+        .map(|&(largeur, hauteur)| {
+            // Un contenu vide plutôt qu'aucun : certains logiciels d'impression l'attendent.
+            let contenu = document.add_object(Stream::new(Dictionary::new(), Vec::new()));
+            Object::Reference(document.add_object(dictionary! {
+                "Type" => "Page",
+                "Parent" => arbre,
+                "MediaBox" => vec![0.into(), 0.into(), cote(largeur), cote(hauteur)],
+                "Resources" => Dictionary::new(),
+                "Contents" => contenu,
+            }))
+        })
+        .collect();
+    let nombre = pages.len() as i64;
+    document.objects.insert(
+        arbre,
+        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => pages, "Count" => nombre }),
+    );
+    let catalogue = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => arbre });
+    document.trailer.set("Root", catalogue);
+    ecrire(document)
 }
 
 /// Un PDF par groupe de `pages_par_fichier` pages (le dernier peut être plus court).

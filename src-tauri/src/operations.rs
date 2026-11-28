@@ -212,14 +212,18 @@ pub fn copier_image_pdf(chemin: &str, page: usize, cle: &str) -> Result<(), Erre
 }
 
 /// Une page choisie dans l'organiseur : un PDF, sa page (à partir de 0) et la rotation ajoutée
-/// (degrés, sens horaire).
-#[derive(Debug, Deserialize)]
+/// (degrés, sens horaire) ; ou une page blanche ajoutée, de la taille donnée (sans PDF ni page).
+#[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageChoisie {
+    #[serde(default)]
     pub chemin: String,
+    #[serde(default)]
     pub page: usize,
     #[serde(default)]
     pub rotation: i64,
+    #[serde(default)]
+    pub blanche: Option<FormatPage>,
 }
 
 /// Taille de chaque page d'un PDF, pour placer les vignettes avant leur rendu.
@@ -239,34 +243,51 @@ pub fn vignette_pdf(chemin: &str, page: usize, largeur: u32) -> Result<Vec<u8>, 
 }
 
 /// Enregistre dans `sortie` un PDF fait des pages choisies, dans l'ordre (organiser, extraire,
-/// intercaler).
+/// intercaler). Les pages blanches viennent d'un PDF fait pour elles, la dernière des sources.
 pub fn enregistrer_pages(pages: &[PageChoisie], sortie: &str) -> Result<(), Erreur> {
     let mut chemins: Vec<&str> = Vec::new();
+    for choix in pages.iter().filter(|choix| choix.blanche.is_none()) {
+        if !chemins.contains(&choix.chemin.as_str()) {
+            chemins.push(&choix.chemin);
+        }
+    }
+    let mut blanches: Vec<(f32, f32)> = Vec::new();
     let assemblees: Vec<PageAssemblee> = pages
         .iter()
         .map(|choix| {
-            let source = chemins
-                .iter()
-                .position(|chemin| *chemin == choix.chemin)
-                .unwrap_or_else(|| {
-                    chemins.push(&choix.chemin);
-                    chemins.len() - 1
-                });
+            let (source, page) = match choix.blanche {
+                Some(format) => {
+                    blanches.push((format.largeur, format.hauteur));
+                    (chemins.len(), blanches.len() - 1)
+                }
+                None => (
+                    chemins
+                        .iter()
+                        .position(|chemin| *chemin == choix.chemin)
+                        .unwrap_or_default(),
+                    choix.page,
+                ),
+            };
             PageAssemblee {
                 source,
-                page: choix.page,
+                page,
                 rotation: choix.rotation,
             }
         })
         .collect();
-    let contenus: Vec<Arc<Vec<u8>>> = chemins
+    let mut contenus: Vec<Arc<Vec<u8>>> = chemins
         .iter()
         .map(|chemin| memoire::pdf(chemin))
         .collect::<Result<_, _>>()?;
-    let sources: Vec<(String, &[u8])> = chemins
-        .iter()
+    let mut noms: Vec<String> = chemins.iter().map(|chemin| nom_de(chemin)).collect();
+    if !blanches.is_empty() {
+        contenus.push(Arc::new(pdf::pages_blanches(&blanches)?));
+        noms.push("pages blanches".into());
+    }
+    let sources: Vec<(String, &[u8])> = noms
+        .into_iter()
         .zip(&contenus)
-        .map(|(chemin, contenu)| (nom_de(chemin), contenu.as_slice()))
+        .map(|(nom, contenu)| (nom, contenu.as_slice()))
         .collect();
     fichiers::enregistrer(sortie, &pdf::assembler_pages(&sources, &assemblees)?)
 }
@@ -1103,7 +1124,7 @@ mod tests {
         let choix = |chemin: &str, page| PageChoisie {
             chemin: chemin.to_string(),
             page,
-            rotation: 0,
+            ..Default::default()
         };
         enregistrer_pages(&[choix(&b, 2), choix(&a, 0), choix(&b, 0)], &sortie).unwrap();
         assert_eq!(infos_pdf(&sortie).unwrap(), 3);
@@ -1113,6 +1134,62 @@ mod tests {
         // Un fichier modifié est relu, pas pris dans la mémoire.
         enregistrer_pages(&[choix(&a, 1)], &sortie).unwrap();
         assert_eq!(pages_pdf(&sortie).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn ajoute_des_pages_blanches_a_leur_taille() {
+        let a = fichier_temporaire("blanches", "a.pdf", &pdf_herite(2, "A"));
+        let sortie = fichier_temporaire("blanches", "resultat.pdf", b"");
+        let blanche = |largeur, hauteur, rotation| PageChoisie {
+            blanche: Some(FormatPage { largeur, hauteur }),
+            rotation,
+            ..Default::default()
+        };
+        let page = |page| PageChoisie {
+            chemin: a.clone(),
+            page,
+            ..Default::default()
+        };
+        enregistrer_pages(
+            &[
+                blanche(595.28, 841.89, 0),
+                page(1),
+                blanche(841.89, 595.28, 0),
+                page(0),
+                blanche(612.0, 792.0, 90),
+            ],
+            &sortie,
+        )
+        .unwrap();
+        let formats = pages_pdf(&sortie).unwrap();
+        let tailles: Vec<(i32, i32)> = formats
+            .iter()
+            .map(|format| (format.largeur.round() as i32, format.hauteur.round() as i32))
+            .collect();
+        // La page tournée d'un quart de tour s'affiche en largeur.
+        assert_eq!(
+            tailles,
+            [(595, 842), (595, 842), (842, 595), (595, 842), (792, 612)]
+        );
+        let textes =
+            texte::textes(Arc::new(std::fs::read(&sortie).unwrap()), "resultat.pdf").unwrap();
+        assert!(textes[0].trim().is_empty() && textes[2].trim().is_empty());
+        assert!(
+            textes[1].contains("A 2") && textes[3].contains("A 1"),
+            "{textes:?}"
+        );
+        // Rien que des pages blanches : un PDF de pages blanches.
+        enregistrer_pages(
+            &[blanche(200.0, 100.0, 0), blanche(1.0, 99_999.0, 0)],
+            &sortie,
+        )
+        .unwrap();
+        let formats = pages_pdf(&sortie).unwrap();
+        assert_eq!((formats[0].largeur, formats[0].hauteur), (200.0, 100.0));
+        // Taille ramenée dans les limites d'une page PDF.
+        assert_eq!((formats[1].largeur, formats[1].hauteur), (3.0, 14_400.0));
+        let vignette = vignette_pdf(&sortie, 0, 120).unwrap();
+        assert_eq!(&vignette[..2], [0xFF, 0xD8]);
     }
 
     #[test]

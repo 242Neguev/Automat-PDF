@@ -518,8 +518,9 @@ export const textes = {
     organiser: {
       titre: "Organiser",
       description: "Ordre, rotation, pages en trop",
-      sousTitre: "Voir les pages, les remettre dans l'ordre en les faisant glisser, les pivoter, en retirer ou en extraire.",
-      motsCles: "réorganiser ordre trier déplacer pivoter tourner rotation supprimer retirer enlever effacer extraire page pages vignettes",
+      sousTitre: "Voir les pages, les remettre dans l'ordre en les faisant glisser, les pivoter, en retirer ou en extraire, en remplacer par celles d'un autre PDF, ajouter des pages blanches.",
+      motsCles:
+        "réorganiser ordre trier déplacer pivoter tourner rotation supprimer retirer enlever effacer extraire page pages vignettes blanche blanches vierge vide intercalaire remplacer remplacement substituer échanger",
     },
     recadrer: {
       titre: "Recadrer les pages",
@@ -703,6 +704,11 @@ export const textes = {
     supprimer: "Supprimer",
     agrandir: "Agrandir",
     extraire: "Extraire la sélection…",
+    blanche: "Page blanche",
+    blancheAide: "Ajouter une page blanche après la sélection (à la fin, sans sélection), de la taille de la page qu'elle suit",
+    blancheAjoutee: "Page blanche ajoutée",
+    remplacer: "Remplacer…",
+    remplacerAide: "Remplacer les pages sélectionnées par des pages d'un autre PDF",
     enregistrer: "Enregistrer le PDF…",
     toutSelectionner: "Tout sélectionner",
     deselectionner: "Désélectionner",
@@ -720,6 +726,16 @@ export const textes = {
     precedente: "Page précédente",
     suivante: "Page suivante",
     groupe: (n: number) => `${n} pages`,
+    remplacement: {
+      titre: (n: number) => (n > 1 ? `Remplacer ${n} pages` : "Remplacer une page"),
+      consigne: (fichier: string, pages: string) => `Choisissez dans « ${fichier} » les pages qui remplaceront ${pages}.`,
+      unePourUne: "Chaque page choisie remplacera une page sélectionnée, dans l'ordre.",
+      enBloc: (n: number, position: number) => `Les ${n} pages choisies prendront la place de la page ${position}.`,
+      enBlocRetirees: (n: number, position: number) =>
+        `${n > 1 ? `Les ${n} pages choisies prendront` : "La page choisie prendra"} la place de la page ${position} ; les autres pages sélectionnées seront retirées.`,
+      annuler: "Annuler",
+      valider: (n: number) => (n > 1 ? `Remplacer par ces ${n} pages` : n === 1 ? "Remplacer par cette page" : "Remplacer"),
+    },
   },
   recadrage: {
     etapes: { pdf: "Le PDF", cadre: "Le cadre à garder", pages: "Les pages à recadrer", recadrer: "Recadrer" },

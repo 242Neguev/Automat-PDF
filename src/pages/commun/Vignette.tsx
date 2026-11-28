@@ -1,7 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { Box, Loader, Text } from "@mantine/core";
 import { IconFileOff } from "@tabler/icons-react";
+import type { FormatPage } from "../../coeur";
 import { FICHIER_RELU, imageFichier, imagePage } from "./vignettes";
+
+/** Une page blanche ajoutée, sans fichier : une feuille blanche à sa taille, dans le même carré qu'une vignette. */
+export function VignetteBlanche({ format, rotation = 0, taille, alt }: { format: FormatPage; rotation?: number; taille: number; alt: string }) {
+  const [largeur, hauteur] = rotation % 180 === 0 ? [format.largeur, format.hauteur] : [format.hauteur, format.largeur];
+  const echelle = taille / Math.max(largeur, hauteur, 1);
+  return (
+    <Box w={taille} h={taille} style={{ display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+      <Box
+        role="img"
+        aria-label={alt}
+        data-page-blanche
+        w={Math.max(4, Math.round(largeur * echelle))}
+        h={Math.max(4, Math.round(hauteur * echelle))}
+        style={{ background: "white", boxShadow: "var(--automat-ombre-page)" }}
+      />
+    </Box>
+  );
+}
 
 interface Props {
   chemin: string;

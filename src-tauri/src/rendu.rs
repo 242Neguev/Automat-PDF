@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::erreur::Erreur;
 
 /// Taille d'une page telle qu'elle s'affiche (en points, rotation comprise).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct FormatPage {
     pub largeur: f32,
     pub hauteur: f32,
