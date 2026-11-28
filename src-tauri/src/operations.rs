@@ -572,6 +572,26 @@ pub fn caviarder_pdf(
     Ok(rapport)
 }
 
+/// Ce que le PDF garde en plus de ce que montrent ses pages (informations cachées).
+pub fn inventaire_informations(
+    chemin: &str,
+) -> Result<crate::informations_cachees::Inventaire, Erreur> {
+    crate::informations_cachees::inventaire(&memoire::pdf(chemin)?, &nom_de(chemin))
+}
+
+/// Enregistre dans `sortie` le PDF sans les informations cachées choisies ; renvoie ce qu'il garde
+/// encore.
+pub fn retirer_informations(
+    chemin: &str,
+    choix: crate::informations_cachees::Choix,
+    sortie: &str,
+) -> Result<crate::informations_cachees::Retrait, Erreur> {
+    let (pdf, retrait) =
+        crate::informations_cachees::retirer(&memoire::pdf(chemin)?, &nom_de(chemin), choix)?;
+    fichiers::enregistrer(sortie, &pdf)?;
+    Ok(retrait)
+}
+
 /// Taille d'un fichier, en octets.
 pub fn taille_fichier(chemin: &str) -> Result<u64, Erreur> {
     std::fs::metadata(chemin)

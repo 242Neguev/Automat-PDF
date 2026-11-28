@@ -313,6 +313,24 @@ pub async fn caviarder_pdf(
     en_arriere_plan(move || operations::caviarder_pdf(&chemin, &pages, mode, &sortie)).await
 }
 
+/// Ce que le PDF garde en plus de ce que montrent ses pages (informations cachées).
+#[tauri::command]
+pub async fn inventaire_informations(
+    chemin: String,
+) -> Result<crate::informations_cachees::Inventaire, Erreur> {
+    en_arriere_plan(move || operations::inventaire_informations(&chemin)).await
+}
+
+/// Enregistre dans `sortie` le PDF sans les informations cachées choisies.
+#[tauri::command]
+pub async fn retirer_informations(
+    chemin: String,
+    choix: crate::informations_cachees::Choix,
+    sortie: String,
+) -> Result<crate::informations_cachees::Retrait, Erreur> {
+    en_arriere_plan(move || operations::retirer_informations(&chemin, choix, &sortie)).await
+}
+
 /// Taille d'un fichier, en octets.
 #[tauri::command]
 pub async fn taille_fichier(chemin: String) -> Result<u64, Erreur> {

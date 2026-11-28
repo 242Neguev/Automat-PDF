@@ -29,6 +29,9 @@ describe("recherche d'une tâche", () => {
     expect(trouver("réunir")).toContain("fusionner");
     expect(trouver("numéroter les pages")).toEqual(["marques"]);
     expect(trouver("cacher un nom")).toEqual(["caviarder"]);
+    expect(trouver("auteur du pdf")).toEqual(["informationsCachees"]);
+    expect(trouver("métadonnées")).toEqual(["informationsCachees"]);
+    expect(trouver("supprimer l'auteur du pdf")).toEqual(["informationsCachees"]);
     expect(trouver("excel")).toEqual(["officeEnPdf"]);
     expect(trouver("recto verso")).toEqual(["intercaler"]);
   });

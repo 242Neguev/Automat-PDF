@@ -24,6 +24,7 @@ import {
   IconScissors,
   IconShieldLock,
   IconSignature,
+  IconSpyOff,
   IconStack2,
   IconTextScan2,
   IconUsers,
@@ -47,6 +48,7 @@ import MiseEnPage from "./pages/mise-en-page/MiseEnPage";
 import Compresser from "./pages/optimiser/Compresser";
 import OrganiserPdf from "./pages/organiser/OrganiserPdf";
 import RecadrerPages from "./pages/organiser/RecadrerPages";
+import InformationsCachees from "./pages/securite/InformationsCachees";
 import MotDePasse from "./pages/securite/MotDePasse";
 import ExtrairePages from "./pages/separation/ExtrairePages";
 import SeparationParPersonne from "./pages/separation/SeparationParPersonne";
@@ -118,6 +120,7 @@ export const GROUPES: Groupe[] = [
     outils: [
       { cle: "motDePasse", icone: IconLock, page: MotDePasse, accepte: ["pdf"] },
       { cle: "caviarder", icone: IconEyeOff, page: Caviarder, accepte: ["pdf"] },
+      { cle: "informationsCachees", icone: IconSpyOff, page: InformationsCachees, accepte: ["pdf"] },
     ],
   },
   { cle: "optimiser", teinte: "rose", icone: IconFeather, outils: [{ cle: "compresser", icone: IconArrowsMinimize, page: Compresser, accepte: ["pdf"] }] },

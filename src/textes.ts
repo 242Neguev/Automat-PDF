@@ -561,6 +561,14 @@ export const textes = {
       motsCles:
         "caviarder masquer cacher noircir effacer anonymiser censurer confidentiel rgpd rechercher chercher trouver nom e-mail email adresse téléphone iban rib sécurité sociale numéro",
     },
+    informationsCachees: {
+      titre: "Informations cachées",
+      description: "Auteur, pièces jointes, scripts…",
+      sousTitre:
+        "Voir ce qu'un PDF garde en plus de ses pages (auteur, logiciel, pièces jointes, scripts, calques masqués, anciennes versions…), et le retirer avant de l'envoyer.",
+      motsCles:
+        "informations cachées pdf métadonnées propriétés auteur logiciel pièce pièces jointes script scripts javascript calque calques masqués anciennes versions enlever retirer supprimer effacer nettoyer assainir confidentialité rgpd envoyer",
+    },
     motDePasse: {
       titre: "Mot de passe",
       description: "Protéger ou retirer",
@@ -1009,6 +1017,50 @@ export const textes = {
     cree: "PDF masqué enregistré",
     pagesEnImage: (pages: number[]) =>
       `${pages.length > 1 ? "Pages" : "Page"} ${pages.join(", ")} remplacée${pages.length > 1 ? "s" : ""} par ${pages.length > 1 ? "leur" : "son"} image : un élément sous une zone ne pouvait pas être nettoyé autrement.`,
+  },
+  informationsCachees: {
+    choisir: "Choisir le PDF…",
+    autre: "Choisir un autre PDF…",
+    lecture: "Lecture du PDF…",
+    titre: "Ce que ce PDF garde en plus de ses pages",
+    aide: "Cochez ce qu'il faut retirer : le PDF nettoyé est enregistré à côté, l'original n'est pas modifié.",
+    rien: "Rien : ce PDF ne garde rien en plus de ce que montrent ses pages.",
+    sortes: {
+      informations: { nom: "Informations du document", aide: "Titre, auteur, logiciel, dates : on les voit dans les propriétés du fichier. Les commentaires gardés perdent aussi leur auteur." },
+      piecesJointes: { nom: "Pièces jointes", aide: "Des fichiers glissés dans le PDF : ils partent avec lui." },
+      scripts: { nom: "Scripts et actions automatiques", aide: "Ils peuvent ouvrir un site, lancer un programme ou envoyer des données, sans qu'on le demande." },
+      calquesMasques: { nom: "Calques masqués", aide: "Leur contenu ne s'affiche pas, mais il est dans le fichier." },
+      donneesPrivees: { nom: "Données des logiciels", aide: "Données privées des logiciels qui ont fait le PDF, miniatures des pages." },
+      commentaires: { nom: "Commentaires", aide: "Notes, surlignages, tampons, dessins : ils se voient sur les pages." },
+      liensInternet: { nom: "Liens vers des sites", aide: "Le texte du lien reste ; un clic n'ouvre plus le site." },
+      signets: { nom: "Signets", aide: "Le sommaire du PDF, dans le panneau des signets." },
+    },
+    compte: (nom: string, nombre: number) => `${nom} (${nombre})`,
+    metadonnees: (nombre: number) => `Métadonnées XMP : ${nombre}`,
+    auteursCommentaires: (auteurs: string[]) => `${auteurs.length > 1 ? "Auteurs des commentaires" : "Auteur des commentaires"} : ${auteurs.join(", ")}`,
+    etAutres: (nombre: number) => `et ${nombre} autre${nombre > 1 ? "s" : ""}`,
+    versions: (nombre: number) =>
+      `Ce PDF a été enregistré ${nombre} fois à la suite : ses anciennes versions peuvent être relues. Le PDF nettoyé ne garde que la dernière.`,
+    signe: "Ce PDF est signé numériquement : le PDF nettoyé ne portera plus de signature valable.",
+    creer: "Créer le PDF nettoyé…",
+    raison: "Cochez ce qu'il faut retirer.",
+    rienAFaire: "Rien à retirer.",
+    cree: "PDF nettoyé enregistré",
+    retirees: {
+      informations: () => "Informations du document retirées",
+      piecesJointes: (n: number) => `${n} pièce${n > 1 ? "s" : ""} jointe${n > 1 ? "s" : ""} retirée${n > 1 ? "s" : ""}`,
+      scripts: (n: number) => `${n} script${n > 1 ? "s" : ""} ou action${n > 1 ? "s" : ""} retiré${n > 1 ? "s" : ""}`,
+      calquesMasques: (n: number) => `${n} calque${n > 1 ? "s" : ""} masqué${n > 1 ? "s" : ""} retiré${n > 1 ? "s" : ""}`,
+      donneesPrivees: () => "Données des logiciels retirées",
+      commentaires: (n: number) => `${n} commentaire${n > 1 ? "s" : ""} retiré${n > 1 ? "s" : ""}`,
+      liensInternet: (n: number) => `${n} lien${n > 1 ? "s" : ""} vers des sites retiré${n > 1 ? "s" : ""}`,
+      signets: (n: number) => `${n} signet${n > 1 ? "s" : ""} retiré${n > 1 ? "s" : ""}`,
+    },
+    versionsEffacees: (n: number) => `Anciennes versions effacées (le PDF avait été enregistré ${n} fois)`,
+    calquesRestants: (pages: number[]) =>
+      `Une partie d'un calque masqué reste ${pages.length > 1 ? "sur les pages" : "sur la page"} ${pages.join(", ")} : son texte est mêlé à celui de la page. Elle reste masquée.`,
+    restes: (noms: string) => `Pas entièrement retiré : ${noms}.`,
+    reecrit: "Le PDF a été réécrit d'un seul tenant.",
   },
   motDePasse: {
     modes: { proteger: "Protéger", retirer: "Retirer le mot de passe" },

@@ -22,6 +22,7 @@ mod images;
 mod images_pdf;
 mod imposition;
 mod impression;
+mod informations_cachees;
 mod lecteur_defaut;
 mod libreoffice;
 #[cfg(target_os = "macos")]
@@ -248,6 +249,8 @@ pub fn run() {
             commandes::apposer_image,
             commandes::annoter_pdf,
             commandes::caviarder_pdf,
+            commandes::inventaire_informations,
+            commandes::retirer_informations,
             commandes::proteger_pdf,
             commandes::deverrouiller_pdf,
             commandes::deverrouiller_lecture,

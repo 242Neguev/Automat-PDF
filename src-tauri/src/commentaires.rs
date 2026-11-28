@@ -19,7 +19,7 @@ const COMMENTAIRES_MAX: usize = 5000;
 const TEXTE_MAX: usize = 4000;
 /// Les annotations qui ne sont pas des commentaires : liens, champs de formulaire, bulles
 /// (« Popup », la fenêtre d'un commentaire), repères d'imprimerie, filigranes.
-const PAS_DES_COMMENTAIRES: [&[u8]; 7] = [
+pub(crate) const PAS_DES_COMMENTAIRES: [&[u8]; 7] = [
     b"Link",
     b"Widget",
     b"Popup",
@@ -126,7 +126,7 @@ fn texte(document: &Document, dictionnaire: &Dictionary, cle: &[u8]) -> String {
 }
 
 /// Une date PDF (« D:20261124091500+01'00' ») écrite pour l'utilisateur : « 24/11/2026 09:15 ».
-fn date_lisible(date: &str) -> Option<String> {
+pub(crate) fn date_lisible(date: &str) -> Option<String> {
     let chiffres: String = date
         .trim()
         .trim_start_matches("D:")

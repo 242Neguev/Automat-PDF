@@ -209,6 +209,52 @@ export interface Zone {
 export const caviarderPdf = (chemin: string, pages: { page: number; zones: Zone[]; mots?: Zone[] }[], mode: "texte" | "image", sortie: string) =>
   invoke<{ pagesEnImage: number[] }>("caviarder_pdf", { chemin, pages, mode, sortie });
 
+/** Un champ des informations du document : « Auteur », « Jean Dupont ». */
+export interface InformationDocument {
+  champ: string;
+  valeur: string;
+}
+
+/** Une pièce jointe d'un PDF : son nom, et sa taille quand on la connaît. */
+export interface PieceJointe {
+  nom: string;
+  taille: number | null;
+}
+
+/** Ce qu'un PDF garde en plus de ce que montrent ses pages (outil « Informations cachées »). */
+export interface InventaireInformations {
+  informations: InformationDocument[];
+  /** Les auteurs des commentaires : le commentaire se voit, pas son auteur. */
+  auteursCommentaires: string[];
+  /** Métadonnées XMP (du document, de ses pages, de ses images…). */
+  metadonnees: number;
+  piecesJointes: PieceJointe[];
+  /** Scripts et actions qui se déclenchent seules, lancent un programme ou envoient des données. */
+  scripts: number;
+  calquesMasques: string[];
+  /** Données privées des logiciels, miniatures des pages. */
+  donneesPrivees: number;
+  commentaires: number;
+  liensInternet: number;
+  signets: number;
+  /** Enregistrements successifs du fichier : plus d'un, ses anciennes versions peuvent être relues. */
+  versions: number;
+  signe: boolean;
+}
+
+/** Ce qu'il faut retirer d'un PDF. */
+export type ChoixInformations = Record<"informations" | "piecesJointes" | "scripts" | "calquesMasques" | "donneesPrivees" | "commentaires" | "liensInternet" | "signets", boolean>;
+
+/** Ce que le PDF garde en plus de ce que montrent ses pages. */
+export const inventaireInformations = (chemin: string) => invoke<InventaireInformations>("inventaire_informations", { chemin });
+
+/**
+ * Enregistre dans `sortie` le PDF sans les informations choisies ; renvoie ce qu'il garde encore, et
+ * les pages (à partir de 1) où une partie d'un calque masqué est restée.
+ */
+export const retirerInformations = (chemin: string, choix: ChoixInformations, sortie: string) =>
+  invoke<{ apres: InventaireInformations; calquesRestants: number[] }>("retirer_informations", { chemin, choix, sortie });
+
 /** Taille d'un fichier, en octets. */
 export const tailleFichier = (chemin: string) => invoke<number>("taille_fichier", { chemin });
 
