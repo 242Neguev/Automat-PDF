@@ -1,6 +1,7 @@
 mod annotations;
 #[cfg(target_os = "macos")]
 mod applescript;
+mod calques;
 mod capture;
 mod caviardage;
 mod cms;
@@ -46,6 +47,7 @@ mod pdf;
 mod pdf_en_texte;
 mod pdf_en_word;
 mod pdfa;
+mod pieces_jointes;
 mod pilotage;
 mod pixels;
 mod police;
@@ -263,6 +265,10 @@ pub fn run() {
             commandes::deverrouiller_lecture,
             commandes::reverrouiller_lecture,
             commandes::navigation_pdf,
+            commandes::calques_lecture,
+            commandes::enregistrer_piece_jointe,
+            commandes::enregistrer_pieces_jointes,
+            commandes::ouvrir_piece_jointe,
             commandes::commentaires_pdf,
             commandes::formulaire_pdf,
             commandes::signatures_pdf,

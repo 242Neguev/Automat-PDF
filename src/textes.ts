@@ -183,6 +183,26 @@ export const textes = {
     pagesVignettes: "Pages",
     signets: "Signets",
     signetsAide: "Le sommaire du PDF : un clic mène à la page",
+    /** Panneau des pièces jointes du PDF (0.10.0). */
+    piecesJointes: {
+      onglet: "Pièces jointes",
+      ouvrir: "Ouvrir",
+      ouvrirAide: "Un PDF joint s'ouvre dans le lecteur, dans un nouvel onglet",
+      enregistrer: "Enregistrer…",
+      toutEnregistrer: "Tout enregistrer…",
+      page: (n: number) => `Jointe à la page ${n}`,
+      aide: "Automat-PDF n'ouvre jamais seule une pièce jointe : enregistrez-la, puis ouvrez-la si vous lui faites confiance. Un PDF joint s'ouvre dans le lecteur.",
+      enregistree: "Pièce jointe enregistrée",
+      enregistrees: (n: number) => `${n} pièce${n > 1 ? "s" : ""} jointe${n > 1 ? "s" : ""} enregistrée${n > 1 ? "s" : ""}`,
+      dans: (dossier: string) => `Dans « ${dossier} »`,
+    },
+    /** Panneau des calques du PDF (0.10.0). */
+    calques: {
+      onglet: "Calques",
+      verrouille: "Le PDF ne permet pas de changer ce calque",
+      retablir: "Revenir à l'affichage du PDF",
+      aide: "Montrer ou masquer un calque change l'affichage, la recherche et l'impression ; le fichier, lui, ne change pas.",
+    },
     deplier: "Déplier",
     replier: "Replier",
     lienPage: (n: number) => `Aller à la page ${n}`,

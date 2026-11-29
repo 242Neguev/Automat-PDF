@@ -377,6 +377,47 @@ export interface NavigationPdf {
   signets: Signet[];
   /** Les liens de chaque page. */
   liens: LienPdf[][];
+  /** Les pièces jointes du document et de ses pages (0.10.0). */
+  piecesJointes: PieceJointePdf[];
+  /** Ses calques, dans l'ordre de son panneau des calques (0.10.0). */
+  calques: CalquesPdf;
+  /** Le panneau que le PDF demande d'ouvrir (son mode de page). */
+  panneau: "signets" | "pieces" | "calques" | null;
+}
+
+/** Une pièce jointe d'un PDF (pieces_jointes.rs). */
+export interface PieceJointePdf {
+  /** Son rang dans la liste : avec son nom, il la désigne pour l'enregistrer ou l'ouvrir. */
+  rang: number;
+  nom: string;
+  description: string | null;
+  taille: number | null;
+  /** Sa date de modification, quand le PDF la donne (« 28/11/2026 14:35 »). */
+  modifiee: string | null;
+  /** La page du commentaire « pièce jointe » qui la porte (à partir de 0). */
+  page: number | null;
+  /** Un PDF : il s'ouvre dans le lecteur. */
+  pdf: boolean;
+  /** Sur sa page : le cadre du commentaire « pièce jointe » (points de la page affichée) ; `dessine` : le PDF le dessine lui-même. */
+  zone: { x: number; y: number; largeur: number; hauteur: number; dessine: boolean } | null;
+}
+
+/** Un élément du panneau des calques : un calque (et ceux rangés sous lui), ou un titre de groupe. */
+export type ElementCalque =
+  | { sorte: "calque"; repere: string; nom: string; visible: boolean; verrouille: boolean; enfants: ElementCalque[] }
+  | { sorte: "groupe"; titre: string; enfants: ElementCalque[] };
+
+/** Les calques d'un PDF (calques.rs). */
+export interface CalquesPdf {
+  elements: ElementCalque[];
+  /** Calques dont un seul s'affiche à la fois (boutons radio du PDF), par leurs repères. */
+  exclusifs: string[][];
+}
+
+/** Visibilité d'un calque choisie dans le lecteur. */
+export interface VisibiliteCalque {
+  repere: string;
+  visible: boolean;
 }
 
 /** Un format de papier de l'imprimante, en millimètres (code : celui de Windows, 9 pour A4). */
@@ -656,6 +697,19 @@ export const deverrouillerLecture = (chemin: string, motDePasse: string) => invo
 
 /** Oublie le PDF déchiffré : son onglet s'est fermé ; à sa prochaine ouverture, il redemandera son mot de passe. */
 export const reverrouillerLecture = (chemin: string) => invoke<void>("reverrouiller_lecture", { chemin });
+
+/** Affichage des calques choisi dans le lecteur (null : celui du PDF), en mémoire seulement : le fichier ne change pas. */
+export const calquesLecture = (chemin: string, choix: VisibiliteCalque[] | null) => invoke<void>("calques_lecture", { chemin, choix });
+
+/** Enregistre dans `sortie` une pièce jointe du PDF. */
+export const enregistrerPieceJointe = (chemin: string, rang: number, nom: string, sortie: string) =>
+  invoke<void>("enregistrer_piece_jointe", { chemin, rang, nom, sortie });
+
+/** Enregistre toutes les pièces jointes du PDF dans `dossier` (sans rien remplacer) ; rend les fichiers écrits. */
+export const enregistrerPiecesJointes = (chemin: string, dossier: string) => invoke<string[]>("enregistrer_pieces_jointes", { chemin, dossier });
+
+/** Une pièce jointe PDF, écrite dans le dossier temporaire : son chemin, pour l'ouvrir dans le lecteur. */
+export const ouvrirPieceJointe = (chemin: string, rang: number, nom: string) => invoke<string>("ouvrir_piece_jointe", { chemin, rang, nom });
 
 /** Ce que la compression a fait : tailles (octets), images allégées, objets en double retirés. */
 export interface Bilan {

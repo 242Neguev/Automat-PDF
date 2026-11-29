@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, WebviewWindow};
 
 use crate::annotations::{self, Annotation};
+use crate::calques::{self, Visibilite};
 use crate::capture;
 use crate::caviardage::{self, ModeCaviardage, PageACaviarder, Rapport, Zone};
 use crate::commentaires::{self, Commentaire, Retouches};
@@ -32,6 +33,7 @@ use crate::office::{self, Conversions};
 use crate::outlook::ModeEnvoi;
 use crate::ouverture;
 use crate::pdf::{self, PageAssemblee};
+use crate::pieces_jointes;
 use crate::rendu::{self, FormatImage, FormatPage};
 use crate::securite::{self, OptionsProtection};
 use crate::signatures::{self, SignaturePdf};
@@ -50,6 +52,23 @@ pub fn nom_de(chemin: &str) -> String {
         .file_name()
         .map(|nom| nom.to_string_lossy().into_owned())
         .unwrap_or_else(|| chemin.to_string())
+}
+
+/// La copie d'un PDF qui applique l'affichage des calques choisi (en mémoire seulement).
+fn appliquer_calques(octets: &[u8], nom: &str, choix: &[Visibilite]) -> Result<Vec<u8>, Erreur> {
+    let mut document = pdf::charger(octets, nom)?;
+    calques::appliquer(&mut document, choix);
+    calques::ecrire_en_memoire(document)
+}
+
+/// Le contenu d'un PDF tel que le lecteur le montre : avec l'affichage des calques choisi. Ses
+/// pages, son texte, ses images et son impression le suivent ; les outils et les PDF
+/// enregistrés partent du contenu lui-même (`memoire::pdf`).
+fn affiche(chemin: &str) -> Result<Arc<Vec<u8>>, Erreur> {
+    let nom = nom_de(chemin);
+    memoire::affiche(chemin, &|octets, choix| {
+        appliquer_calques(octets, &nom, choix)
+    })
 }
 
 /// Nom d'un fichier sans son extension « .pdf ».
@@ -130,7 +149,7 @@ fn format_selon(sortie: &str) -> FormatImage {
 /// Copie dans le presse-papiers l'image d'une zone de page, telle que le lecteur la montre
 /// (lecteur, « Capturer »).
 pub fn copier_zone(chemin: &str, page: usize, zone: Zone, dpi: u32) -> Result<(), Erreur> {
-    let pixels = capture::pixels_zone(memoire::pdf(chemin)?, &nom_de(chemin), page, zone, dpi)?;
+    let pixels = capture::pixels_zone(affiche(chemin)?, &nom_de(chemin), page, zone, dpi)?;
     capture::copier_image(pixels)
 }
 
@@ -143,7 +162,7 @@ pub fn enregistrer_zone_image(
     sortie: &str,
 ) -> Result<(), Erreur> {
     let image = capture::image_zone(
-        memoire::pdf(chemin)?,
+        affiche(chemin)?,
         &nom_de(chemin),
         page,
         zone,
@@ -160,7 +179,7 @@ pub fn enregistrer_zone_pdf(
     zone: Zone,
     sortie: &str,
 ) -> Result<bool, Erreur> {
-    let (pdf, en_image) = capture::pdf_zone(memoire::pdf(chemin)?, &nom_de(chemin), page, zone)?;
+    let (pdf, en_image) = capture::pdf_zone(affiche(chemin)?, &nom_de(chemin), page, zone)?;
     fichiers::enregistrer(sortie, &pdf)?;
     Ok(en_image)
 }
@@ -185,7 +204,7 @@ pub fn bords_du_contenu(chemin: &str, page: usize) -> Result<Option<Zone>, Erreu
 
 /// La place des images d'une page (lecteur : le clic droit sur une photo).
 pub fn places_images(chemin: &str, page: usize) -> Result<Vec<PlaceImage>, Erreur> {
-    images_pdf::places(memoire::pdf(chemin)?, &nom_de(chemin), page)
+    images_pdf::places(affiche(chemin)?, &nom_de(chemin), page)
 }
 
 /// Enregistre une image d'une page dans sa définition d'origine, en JPG ou en PNG d'après
@@ -196,7 +215,7 @@ pub fn enregistrer_image_pdf(
     cle: &str,
     sortie: &str,
 ) -> Result<(), Erreur> {
-    let image = images_pdf::image(memoire::pdf(chemin)?, &nom_de(chemin), page, cle)?;
+    let image = images_pdf::image(affiche(chemin)?, &nom_de(chemin), page, cle)?;
     let octets = images_pdf::octets_en(&image, images_pdf::format_du_fichier(sortie))?;
     fichiers::enregistrer(sortie, &octets)
 }
@@ -204,7 +223,7 @@ pub fn enregistrer_image_pdf(
 /// Copie dans le presse-papiers une image d'une page, dans sa définition d'origine.
 pub fn copier_image_pdf(chemin: &str, page: usize, cle: &str) -> Result<(), Erreur> {
     images_pdf::copier(&images_pdf::image(
-        memoire::pdf(chemin)?,
+        affiche(chemin)?,
         &nom_de(chemin),
         page,
         cle,
@@ -234,7 +253,7 @@ pub fn pages_pdf(chemin: &str) -> Result<Vec<FormatPage>, Erreur> {
 /// Image JPEG d'une page (vignette ou aperçu), large de `largeur` pixels.
 pub fn vignette_pdf(chemin: &str, page: usize, largeur: u32) -> Result<Vec<u8>, Erreur> {
     rendu::image_page(
-        memoire::pdf(chemin)?,
+        affiche(chemin)?,
         &nom_de(chemin),
         page,
         largeur.clamp(32, 2400),
@@ -712,7 +731,7 @@ pub fn compresser_pdf(chemin: &str, niveau: Niveau, sortie: &str) -> Result<Bila
 /// Texte de chaque page, pour y repérer à qui elle appartient.
 pub fn textes_pdf(chemin: &str) -> Result<Vec<String>, Erreur> {
     let nom = nom_de(chemin);
-    let octets = memoire::pdf(chemin)?;
+    let octets = affiche(chemin)?;
     // Lu d'abord par lopdf : message clair pour un PDF protégé par mot de passe ou abîmé.
     pdf::nombre_de_pages(&octets, &nom)?;
     texte::textes(octets, &nom)
@@ -720,7 +739,7 @@ pub fn textes_pdf(chemin: &str) -> Result<Vec<String>, Erreur> {
 
 /// Les mots d'une page et leur place, pour la couche de texte du lecteur (sélection, copie, recherche).
 pub fn mots_page(chemin: &str, page: usize) -> Result<Vec<texte::Mot>, Erreur> {
-    texte::mots(memoire::pdf(chemin)?, &nom_de(chemin), page)
+    texte::mots(affiche(chemin)?, &nom_de(chemin), page)
 }
 
 /// Le fichier d'une personne : ses pages (comptées à partir de 0), et son mot de passe s'il faut
@@ -866,7 +885,7 @@ pub fn imprimer_pdf(
     options: Option<&OptionsImpression>,
 ) -> Result<bool, Erreur> {
     let nom = nom_de(chemin);
-    let mut octets = memoire::pdf(chemin)?;
+    let mut octets = affiche(chemin)?;
     if !annotations.is_empty() {
         let mut document = pdf::charger(&octets, &nom)?;
         annotations::annoter(
@@ -914,10 +933,105 @@ pub fn proprietes_imprimante(
     impression::proprietes(app, fenetre, imprimante, pilote)
 }
 
-/// Signets et liens d'un PDF, pour le lecteur.
+/// Signets, liens, pièces jointes et calques d'un PDF, pour le lecteur.
 pub fn navigation_pdf(chemin: &str) -> Result<Navigation, Erreur> {
     let document = pdf::charger(&memoire::pdf(chemin)?, &nom_de(chemin))?;
     Ok(navigation::navigation(&document))
+}
+
+/// Choisit l'affichage des calques d'un PDF dans le lecteur (`None` : celui du PDF), en mémoire
+/// seulement : le fichier ne change pas.
+pub fn calques_lecture(chemin: &str, choix: Option<Vec<Visibilite>>) -> Result<(), Erreur> {
+    let nom = nom_de(chemin);
+    memoire::choisir_calques(chemin, choix, &|octets, choix| {
+        appliquer_calques(octets, &nom, choix)
+    })
+}
+
+/// Enregistre dans `sortie` une pièce jointe d'un PDF, désignée par son rang et son nom.
+pub fn enregistrer_piece_jointe(
+    chemin: &str,
+    rang: usize,
+    nom: &str,
+    sortie: &str,
+) -> Result<(), Erreur> {
+    let document = pdf::charger(&memoire::pdf(chemin)?, &nom_de(chemin))?;
+    fichiers::enregistrer(sortie, &pieces_jointes::contenu(&document, rang, nom)?)
+}
+
+/// Un chemin libre dans `dossier` pour `nom` : « nom », sinon « nom (2) », « nom (3) »…
+fn chemin_libre(dossier: &Path, nom: &str) -> String {
+    let (racine, extension) = match nom.rsplit_once('.') {
+        Some((racine, extension)) if !racine.is_empty() => (racine, format!(".{extension}")),
+        _ => (nom, String::new()),
+    };
+    (1..)
+        .map(|rang| {
+            let fichier = if rang == 1 {
+                nom.to_string()
+            } else {
+                format!("{racine} ({rang}){extension}")
+            };
+            dossier.join(fichier)
+        })
+        .find(|candidat| !candidat.exists())
+        .map(|libre| libre.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Enregistre toutes les pièces jointes d'un PDF dans `dossier`, sous leur nom, sans remplacer
+/// un fichier déjà là (« facture (2).xml ») ; rend les fichiers écrits.
+pub fn enregistrer_pieces_jointes(chemin: &str, dossier: &str) -> Result<Vec<String>, Erreur> {
+    let document = pdf::charger(&memoire::pdf(chemin)?, &nom_de(chemin))?;
+    let mut ecrits = Vec::new();
+    for piece in pieces_jointes::lister(&document) {
+        let contenu = pieces_jointes::contenu(&document, piece.rang, &piece.nom)?;
+        let sortie = chemin_libre(
+            Path::new(dossier),
+            &pieces_jointes::nom_de_fichier(&piece.nom),
+        );
+        fichiers::enregistrer(&sortie, &contenu)?;
+        ecrits.push(sortie);
+    }
+    Ok(ecrits)
+}
+
+/// Une pièce jointe PDF, écrite dans `dossier` (le dossier temporaire) pour l'ouvrir dans le
+/// lecteur ; une autre sorte de fichier ne s'ouvre pas ainsi (elle s'enregistre).
+pub fn ouvrir_piece_jointe(
+    chemin: &str,
+    rang: usize,
+    nom: &str,
+    dossier: &Path,
+) -> Result<String, Erreur> {
+    let document = pdf::charger(&memoire::pdf(chemin)?, &nom_de(chemin))?;
+    let contenu = pieces_jointes::contenu(&document, rang, nom)?;
+    let debut = &contenu[..contenu.len().min(1024)];
+    if !debut.windows(5).any(|fenetre| fenetre == b"%PDF-") {
+        return Err(Erreur::simple(format!(
+            "« {nom} » n'est pas un PDF : enregistrez-la, puis ouvrez-la depuis son dossier."
+        )));
+    }
+    // Un dossier par PDF et par pièce jointe : la rouvrir retrouve son onglet.
+    let sous_dossier = {
+        use std::hash::{Hash, Hasher};
+        let mut empreinte = std::collections::hash_map::DefaultHasher::new();
+        chemin.hash(&mut empreinte);
+        format!("{:016x}-{rang}", empreinte.finish())
+    };
+    let dossier = dossier.join(sous_dossier);
+    std::fs::create_dir_all(&dossier).map_err(|erreur| {
+        Erreur::simple(format!(
+            "Le dossier des pièces jointes n'a pas pu être créé : {erreur}"
+        ))
+    })?;
+    let mut fichier = pieces_jointes::nom_de_fichier(nom);
+    if !fichier.to_lowercase().ends_with(".pdf") {
+        fichier.push_str(".pdf");
+    }
+    let sortie = dossier.join(fichier).to_string_lossy().into_owned();
+    fichiers::enregistrer(&sortie, &contenu)?;
+    Ok(sortie)
 }
 
 /// Les commentaires déjà présents dans un PDF reçu, d'après son contenu d'origine (avant les
@@ -1172,6 +1286,78 @@ mod tests {
     use super::*;
 
     use crate::essais::{fichier_temporaire, pdf_herite, serveur_local};
+
+    #[test]
+    fn enregistre_ou_ouvre_les_pieces_jointes_sans_lancer_un_programme() {
+        let chemin = fichier_temporaire(
+            "pieces-jointes",
+            "Dossier.pdf",
+            &crate::essais::pdf_pieces_jointes(),
+        );
+        let dossier = std::env::temp_dir()
+            .join("automat-pdf-tests")
+            .join("pieces-jointes-sorties");
+        let _ = std::fs::remove_dir_all(&dossier);
+        std::fs::create_dir_all(&dossier).unwrap();
+        let ecrits = enregistrer_pieces_jointes(&chemin, dossier.to_str().unwrap()).unwrap();
+        let noms: Vec<String> = ecrits.iter().map(|c| nom_de(c)).collect();
+        assert_eq!(noms, vec!["facture.xml", "outil.exe", "Attestation.pdf"]);
+        assert_eq!(std::fs::read(&ecrits[0]).unwrap(), b"<facture>42</facture>");
+        // Une deuxième fois : rien n'est remplacé.
+        let encore = enregistrer_pieces_jointes(&chemin, dossier.to_str().unwrap()).unwrap();
+        assert_eq!(nom_de(&encore[0]), "facture (2).xml");
+        // Le PDF joint s'ouvre dans le lecteur (depuis le dossier temporaire) ; le programme, non.
+        let temporaire = dossier.join("temporaire");
+        let ouvert = ouvrir_piece_jointe(&chemin, 2, "Attestation.pdf", &temporaire).unwrap();
+        assert!(ouvert.ends_with("Attestation.pdf"));
+        assert!(std::fs::read(&ouvert).unwrap().starts_with(b"%PDF"));
+        assert_eq!(
+            ouvrir_piece_jointe(&chemin, 2, "Attestation.pdf", &temporaire).unwrap(),
+            ouvert,
+            "la rouvrir retrouve le même fichier"
+        );
+        assert!(ouvrir_piece_jointe(&chemin, 1, "outil.exe", &temporaire).is_err());
+        let sortie = dossier.join("une.xml");
+        enregistrer_piece_jointe(&chemin, 0, "facture.xml", sortie.to_str().unwrap()).unwrap();
+        assert_eq!(std::fs::read(&sortie).unwrap(), b"<facture>42</facture>");
+        std::fs::remove_dir_all(&dossier).ok();
+    }
+
+    #[test]
+    fn le_lecteur_montre_les_calques_choisis_et_le_fichier_reste() {
+        let chemin = fichier_temporaire("calques", "Plan.pdf", &crate::essais::pdf_calques());
+        let mots = |chemin: &str| -> Vec<String> {
+            mots_page(chemin, 0)
+                .unwrap()
+                .into_iter()
+                .map(|m| m.texte)
+                .collect()
+        };
+        assert_eq!(mots(&chemin), vec!["Murs", "Bonjour"]);
+        let navigation = navigation_pdf(&chemin).unwrap();
+        let crate::calques::ElementCalque::Calque { repere, .. } = &navigation.calques.elements[0]
+        else {
+            unreachable!()
+        };
+        calques_lecture(
+            &chemin,
+            Some(vec![Visibilite {
+                repere: repere.clone(),
+                visible: false,
+            }]),
+        )
+        .unwrap();
+        assert_eq!(mots(&chemin), vec!["Bonjour"], "les murs masqués");
+        assert!(textes_pdf(&chemin).unwrap()[0].contains("Bonjour"));
+        assert!(!textes_pdf(&chemin).unwrap()[0].contains("Murs"));
+        // Le contenu, et donc ce qu'on enregistre, ne change pas.
+        assert_eq!(
+            memoire::pdf(&chemin).unwrap().as_slice(),
+            crate::essais::pdf_calques().as_slice()
+        );
+        calques_lecture(&chemin, None).unwrap();
+        assert_eq!(mots(&chemin), vec!["Murs", "Bonjour"]);
+    }
 
     #[test]
     fn enregistre_les_pages_choisies_de_plusieurs_pdf() {

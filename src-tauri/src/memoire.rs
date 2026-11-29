@@ -4,6 +4,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
+use crate::calques::Visibilite;
 use crate::erreur::Erreur;
 use crate::fichiers::{self, Nature};
 
@@ -25,7 +26,25 @@ struct Entree {
     /// Contenu lu, quand le texte de ses pages numérisées a été reconnu en mémoire (`reconnaitre`) :
     /// il revient quand l'onglet se ferme.
     avant_reconnaissance: Option<Arc<Vec<u8>>>,
+    /// L'affichage des calques choisi dans le lecteur, et la copie qu'il donne du contenu actuel.
+    calques: Option<CalquesChoisis>,
 }
+
+/// L'affichage des calques choisi dans le lecteur : la visibilité de chacun, et la copie du
+/// contenu qui l'applique (faite pour un contenu donné : refaite si celui-ci change).
+struct CalquesChoisis {
+    choix: Vec<Visibilite>,
+    copie: Option<Copie>,
+}
+
+/// La copie affichée d'un contenu : le contenu dont elle est faite, et elle.
+struct Copie {
+    pour: Arc<Vec<u8>>,
+    octets: Arc<Vec<u8>>,
+}
+
+/// Ce qui fait la copie affichée : le contenu et la visibilité des calques choisie.
+pub type Appliquer<'a> = &'a dyn Fn(&[u8], &[Visibilite]) -> Result<Vec<u8>, Erreur>;
 
 fn entrees() -> &'static Mutex<Vec<Entree>> {
     static ENTREES: OnceLock<Mutex<Vec<Entree>>> = OnceLock::new();
@@ -61,6 +80,7 @@ pub fn pdf(chemin: &str) -> Result<Arc<Vec<u8>>, Erreur> {
             deverrouille: false,
             origine: None,
             avant_reconnaissance: None,
+            calques: None,
         },
     );
     limiter(&mut entrees);
@@ -118,6 +138,7 @@ pub fn reverrouiller(chemin: &str) {
         .unwrap_or_else(|empoisonne| empoisonne.into_inner());
     entrees.retain(|e| !(e.chemin == chemin && e.deverrouille));
     for entree in entrees.iter_mut().filter(|e| e.chemin == chemin) {
+        entree.calques = None;
         if let Some(lu) = entree.avant_reconnaissance.take() {
             entree.octets = lu;
             entree.origine = None;
@@ -162,6 +183,80 @@ pub fn origine(chemin: &str) -> Result<Arc<Vec<u8>>, Erreur> {
         .find(|e| e.chemin == chemin && Arc::ptr_eq(&e.octets, &actuel))
         .and_then(|e| e.origine.clone())
         .unwrap_or(actuel))
+}
+
+/// Choisit l'affichage des calques d'un PDF dans le lecteur (`None` : celui du PDF) : la copie
+/// qui l'applique est faite tout de suite, pour le contenu actuel. Le contenu lui-même ne change
+/// pas : les outils et les PDF enregistrés ne voient pas ce choix.
+pub fn choisir_calques(
+    chemin: &str,
+    choix: Option<Vec<Visibilite>>,
+    appliquer: Appliquer<'_>,
+) -> Result<(), Erreur> {
+    let actuel = pdf(chemin)?;
+    let calques = match choix {
+        Some(choix) => {
+            let copie = Arc::new(appliquer(&actuel, &choix)?);
+            Some(CalquesChoisis {
+                choix,
+                copie: Some(Copie {
+                    pour: actuel.clone(),
+                    octets: copie,
+                }),
+            })
+        }
+        None => None,
+    };
+    let mut entrees = entrees()
+        .lock()
+        .unwrap_or_else(|empoisonne| empoisonne.into_inner());
+    if let Some(entree) = entrees
+        .iter_mut()
+        .find(|e| e.chemin == chemin && Arc::ptr_eq(&e.octets, &actuel))
+    {
+        entree.calques = calques;
+    }
+    Ok(())
+}
+
+/// Le contenu d'un PDF tel que le lecteur l'affiche : avec l'affichage des calques choisi (sa
+/// copie, refaite par `appliquer` si le contenu a changé depuis : retouches, texte reconnu).
+pub fn affiche(chemin: &str, appliquer: Appliquer<'_>) -> Result<Arc<Vec<u8>>, Erreur> {
+    let actuel = pdf(chemin)?;
+    let choix = {
+        let entrees = entrees()
+            .lock()
+            .unwrap_or_else(|empoisonne| empoisonne.into_inner());
+        let Some(calques) = entrees
+            .iter()
+            .find(|e| e.chemin == chemin && Arc::ptr_eq(&e.octets, &actuel))
+            .and_then(|e| e.calques.as_ref())
+        else {
+            return Ok(actuel);
+        };
+        if let Some(copie) = &calques.copie
+            && Arc::ptr_eq(&copie.pour, &actuel)
+        {
+            return Ok(copie.octets.clone());
+        }
+        calques.choix.clone()
+    };
+    let copie = Arc::new(appliquer(&actuel, &choix)?);
+    let mut entrees = entrees()
+        .lock()
+        .unwrap_or_else(|empoisonne| empoisonne.into_inner());
+    if let Some(calques) = entrees
+        .iter_mut()
+        .find(|e| e.chemin == chemin && Arc::ptr_eq(&e.octets, &actuel))
+        .and_then(|e| e.calques.as_mut())
+        && calques.choix == choix
+    {
+        calques.copie = Some(Copie {
+            pour: actuel,
+            octets: copie.clone(),
+        });
+    }
+    Ok(copie)
 }
 
 /// Retouche, en mémoire seulement, le contenu d'un PDF : `retoucher` reçoit son contenu
@@ -280,6 +375,48 @@ mod tests {
     }
 
     #[test]
+    fn affiche_les_calques_choisis_sans_changer_le_contenu() {
+        let chemin = crate::essais::fichier_temporaire("memoire-calques", "Plan.pdf", b"%PDF plan");
+        let appliquer: Appliquer<'_> =
+            &|octets, choix| Ok([octets, format!(" sans {}", choix.len()).as_bytes()].concat());
+        let masquer = || {
+            Some(vec![Visibilite {
+                repere: "4 0".into(),
+                visible: false,
+            }])
+        };
+        assert_eq!(
+            affiche(&chemin, appliquer).unwrap().as_slice(),
+            b"%PDF plan"
+        );
+        choisir_calques(&chemin, masquer(), appliquer).unwrap();
+        assert_eq!(
+            affiche(&chemin, appliquer).unwrap().as_slice(),
+            b"%PDF plan sans 1"
+        );
+        // Le contenu, lui, ne change pas : les outils et les PDF enregistrés ne voient pas le choix.
+        assert_eq!(pdf(&chemin).unwrap().as_slice(), b"%PDF plan");
+        // Une retouche : la copie affichée est refaite depuis le contenu retouché.
+        retoucher(&chemin, |_| Ok(Some(b"%PDF retouche".to_vec()))).unwrap();
+        assert_eq!(
+            affiche(&chemin, appliquer).unwrap().as_slice(),
+            b"%PDF retouche sans 1"
+        );
+        // Retour à l'affichage du PDF ; l'onglet fermé oublie aussi le choix.
+        choisir_calques(&chemin, None, appliquer).unwrap();
+        assert_eq!(
+            affiche(&chemin, appliquer).unwrap().as_slice(),
+            b"%PDF retouche"
+        );
+        choisir_calques(&chemin, masquer(), appliquer).unwrap();
+        reverrouiller(&chemin);
+        assert_eq!(
+            affiche(&chemin, appliquer).unwrap().as_slice(),
+            b"%PDF plan"
+        );
+    }
+
+    #[test]
     fn reconnait_le_texte_en_memoire_puis_rend_le_fichier_a_la_fermeture() {
         let chemin =
             crate::essais::fichier_temporaire("memoire-reconnaissance", "Scan.pdf", b"%PDF scan");
@@ -317,6 +454,7 @@ mod tests {
             deverrouille,
             origine: None,
             avant_reconnaissance: None,
+            calques: None,
         };
         // Le PDF déverrouillé est le plus ancien : les PDF ordinaires les plus anciens partent avant lui.
         let mut entrees: Vec<Entree> = (0..9)

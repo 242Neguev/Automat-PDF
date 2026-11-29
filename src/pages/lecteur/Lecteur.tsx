@@ -4,9 +4,10 @@
 // approchent, à la largeur affichée. Par-dessus, une couche de texte invisible, placée mot par mot,
 // permet de sélectionner et de copier le texte, et porte les surlignages de la recherche.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ActionIcon, Alert, Badge, Box, Button, Center, CloseButton, Group, Loader, Menu, Modal, NumberInput, SegmentedControl, Stack, Text, TextInput, Title, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Box, Button, Center, CloseButton, Group, Loader, Menu, Modal, NumberInput, SegmentedControl, Stack, Text, TextInput, Title, Tooltip, UnstyledButton, VisuallyHidden } from "@mantine/core";
 import {
   IconBook2,
+  IconBookmark,
   IconChevronDown,
   IconChevronUp,
   IconCircleCheck,
@@ -25,6 +26,9 @@ import {
   IconSearch,
   IconZoomIn,
   IconZoomOut,
+  IconLayoutGrid,
+  IconPaperclip,
+  IconStack2,
 } from "@tabler/icons-react";
 import { listen } from "@tauri-apps/api/event";
 import { notifications } from "@mantine/notifications";
@@ -44,6 +48,12 @@ import {
   montrerDansDossier,
   MOT_DE_PASSE,
   navigationPdf,
+  calquesLecture,
+  enregistrerPieceJointe,
+  enregistrerPiecesJointes,
+  ouvrirPieceJointe,
+  type PieceJointePdf,
+  type VisibiliteCalque,
   ouvrirFichier,
   ouvrirLien,
   commentairesPdf,
@@ -93,7 +103,9 @@ import {
   type Zone,
 } from "../../donnees/annotations";
 import { enFractions, texteDansZone, type ZonePoints } from "../../donnees/capture";
-import { aCote, nomDe } from "../../donnees/chemins";
+import { aCote, dossierDe, nomDe } from "../../donnees/chemins";
+import { basculer, choixPourLeCoeur, nombreDeCalques, visibilitesDOrigine, type Visibilites } from "../../donnees/calques";
+import { nomDeFichierSur } from "../../donnees/piecesJointes";
 import { initialesDe, remplissable, signable } from "../../donnees/formulaire";
 import { signaturesDeLaPage } from "../../donnees/signatures";
 import { zoneDansCadre, type SignatureChoisie } from "../../donnees/signature";
@@ -116,6 +128,8 @@ import { BandeauSignatures, CoucheSignatures, PanneauSignatures } from "./Signat
 import { BandeauNumerise } from "./Numerise";
 import MotDePasseLecture from "./MotDePasseLecture";
 import ColonneSignets from "./Signets";
+import ColonnePiecesJointes from "./PiecesJointes";
+import ColonneCalques from "./Calques";
 import FenetreImpression from "./Impression";
 import { PropositionLecteurParDefaut } from "./LecteurParDefaut";
 import PleinEcran from "./PleinEcran";
@@ -124,6 +138,15 @@ import { imagesDe, motsDe, oublierTextes, textesDe } from "./textes";
 import { useReconnaissance } from "../commun/reconnaissance";
 
 const t = textes.lecteur;
+
+/** Le panneau de gauche du lecteur : les pages, et ce que le PDF a en plus. */
+type Panneau = "pages" | "signets" | "pieces" | "calques";
+const PANNEAUX: Record<Panneau, { nom: string; icone: typeof IconLayoutGrid }> = {
+  pages: { nom: t.pagesVignettes, icone: IconLayoutGrid },
+  signets: { nom: t.signets, icone: IconBookmark },
+  pieces: { nom: t.piecesJointes.onglet, icone: IconPaperclip },
+  calques: { nom: t.calques.onglet, icone: IconStack2 },
+};
 
 /** Pixels CSS par point du PDF à 100 % (un pouce : 96 pixels, 72 points). */
 const TAILLE_REELLE = 96 / 72;
@@ -218,7 +241,20 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   const [versionImages, setVersionImages] = useState(0);
   /** Les retouches envoyées au cœur pour chaque document (pour ne pas les refaire pour rien). */
   const retouchesEnvoyees = useRef<Record<string, string>>({});
-  const [panneau, setPanneau] = useState<"pages" | "signets">("pages");
+  const [panneau, setPanneau] = useState<Panneau>("pages");
+  /**
+   * Visibilité des calques du document affiché ; celle choisie pour chaque document ouvert (le cœur
+   * l'applique à sa copie en mémoire jusqu'à la fermeture de l'onglet) ; envoi au cœur en cours, et
+   * le suivant (seul le dernier choix compte).
+   */
+  const [visibilites, setVisibilites] = useState<Visibilites | null>(null);
+  const calquesChoisis = useRef<Record<string, Visibilites>>({});
+  const [calquesEnCours, setCalquesEnCours] = useState(false);
+  const envoiCalques = useRef<{ enCours: boolean; suivant: (() => Promise<void>) | null }>({ enCours: false, suivant: null });
+  /** Pièce jointe enregistrée (ou toutes) : le message, et le fichier écrit. */
+  const [pieceEnregistree, setPieceEnregistree] = useState<{ titre: string; detail: string; chemin: string } | null>(null);
+  /** La pièce jointe dont on a cliqué le trombone sur sa page : mise en avant dans son panneau. */
+  const [pieceEnAvant, setPieceEnAvant] = useState<number | null>(null);
   const [lienExterne, setLienExterne] = useState<string | null>(null);
   /** Impression en cours : pages envoyées à l'imprimante, et sur combien (0 : la fenêtre d'impression est ouverte). */
   const [impression, setImpression] = useState<AvancementImpression | null>(null);
@@ -358,9 +394,22 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       (octets) => actuelDoc && setTaille(formaterTaille(octets)),
       () => undefined,
     );
-    // Signets et liens : un PDF sans eux (ou illisible pour lopdf) s'affiche quand même.
+    // Signets, liens, pièces jointes et calques : un PDF sans eux (ou illisible pour lopdf)
+    // s'affiche quand même. Les calques reprennent l'affichage choisi pour ce document, renvoyé au
+    // cœur (qui l'a oublié si le fichier a changé entre-temps).
+    setVisibilites(null);
+    setPieceEnregistree(null);
+    setPieceEnAvant(null);
     navigationPdf(chemin).then(
-      (lue) => actuelDoc && setNavigation(lue),
+      (lue) => {
+        if (!actuelDoc) return;
+        setNavigation(lue);
+        // Le panneau que le PDF demande (comme Acrobat) : ses pièces jointes, ses calques, ses signets.
+        if (lue.panneau) setPanneau(lue.panneau);
+        const choisies = calquesChoisis.current[chemin];
+        setVisibilites(choisies ?? visibilitesDOrigine(lue.calques));
+        if (choisies) envoyerCalques(chemin, choixPourLeCoeur(choisies, visibilitesDOrigine(lue.calques)));
+      },
       () => undefined,
     );
     // Les commentaires déjà présents dans le PDF reçu (après son mot de passe, s'il en a un).
@@ -724,6 +773,102 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   }
 
   /**
+   * Envoie au cœur l'affichage des calques choisi (null : celui du PDF) ; puis les pages, les
+   * vignettes et le texte sont relus. Un seul envoi à la fois : pendant l'un, seul le dernier choix
+   * attend son tour.
+   */
+  function envoyerCalques(document: string, choix: VisibiliteCalque[] | null) {
+    const travail = async () => {
+      await calquesLecture(document, choix);
+      relire(document);
+      oublierTextes(document);
+      setVersionImages((version) => version + 1);
+    };
+    const file = envoiCalques.current;
+    if (file.enCours) {
+      file.suivant = travail;
+      return;
+    }
+    const lancer = (tache: () => Promise<void>) => {
+      file.enCours = true;
+      setCalquesEnCours(true);
+      tache()
+        .catch(signalerErreur)
+        .finally(() => {
+          const suivant = file.suivant;
+          file.suivant = null;
+          if (suivant) lancer(suivant);
+          else {
+            file.enCours = false;
+            setCalquesEnCours(false);
+          }
+        });
+    };
+    lancer(travail);
+  }
+
+  /** Montre ou masque des calques du document affiché : `apres` est la visibilité de chacun. */
+  function choisirCalques(document: string, apres: Visibilites) {
+    if (!navigation) return;
+    setVisibilites(apres);
+    const choix = choixPourLeCoeur(apres, visibilitesDOrigine(navigation.calques));
+    if (choix) calquesChoisis.current[document] = apres;
+    else delete calquesChoisis.current[document];
+    envoyerCalques(document, choix);
+  }
+  // Un onglet fermé : le cœur a oublié l'affichage de ses calques ; le lecteur l'oublie aussi.
+  useEffect(() => {
+    for (const document of Object.keys(calquesChoisis.current)) {
+      if (!ouverts.includes(document)) delete calquesChoisis.current[document];
+    }
+  }, [ouverts]);
+
+  /** Le trombone d'une pièce jointe cliqué sur sa page : son panneau s'ouvre, elle en avant. */
+  function montrerPieceJointe(piece: PieceJointePdf) {
+    setPanneau("pieces");
+    if (!vignettes) basculerVignettes();
+    setPieceEnAvant(piece.rang);
+  }
+
+  /** Ouvre dans le lecteur, dans un nouvel onglet, une pièce jointe PDF (copiée dans le dossier temporaire). */
+  async function ouvrirPiece(piece: PieceJointePdf) {
+    if (!chemin) return;
+    try {
+      onChoisir(await ouvrirPieceJointe(chemin, piece.rang, piece.nom));
+    } catch (e) {
+      signalerErreur(e);
+    }
+  }
+
+  /** Enregistre une pièce jointe là où on le choisit (à côté du PDF d'abord), sous son nom. */
+  async function enregistrerPiece(piece: PieceJointePdf) {
+    if (!chemin) return;
+    const nom = nomDeFichierSur(piece.nom);
+    const extension = nom.includes(".") ? (nom.split(".").pop() ?? "") : "";
+    const sortie = await save({ defaultPath: aCote(chemin, nom), ...(extension ? { filters: [{ name: extension.toUpperCase(), extensions: [extension] }] } : {}) });
+    if (!sortie) return;
+    try {
+      await enregistrerPieceJointe(chemin, piece.rang, piece.nom, sortie);
+      setPieceEnregistree({ titre: t.piecesJointes.enregistree, detail: nomDe(sortie), chemin: sortie });
+    } catch (e) {
+      signalerErreur(e);
+    }
+  }
+
+  /** Enregistre toutes les pièces jointes dans un dossier choisi, sans rien y remplacer. */
+  async function toutEnregistrerPieces() {
+    if (!chemin) return;
+    const dossier = await open({ directory: true, multiple: false, defaultPath: dossierDe(chemin) });
+    if (typeof dossier !== "string") return;
+    try {
+      const ecrits = await enregistrerPiecesJointes(chemin, dossier);
+      setPieceEnregistree({ titre: t.piecesJointes.enregistrees(ecrits.length), detail: t.piecesJointes.dans(nomDe(dossier)), chemin: ecrits[0] ?? dossier });
+    } catch (e) {
+      signalerErreur(e);
+    }
+  }
+
+  /**
    * Reconnaît, en mémoire, le texte du PDF numérisé : la recherche et la copie marchent ensuite, et
    * les retouches en cours (commentaires, champs) se refont sur le PDF avec son texte.
    */
@@ -1044,6 +1189,15 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   const nombreAnnotations = nombreDeModifications(annotations.filter((a) => a.sorte !== "champ"));
   const occurrenceActuelle = resultats && resultats.length > 0 ? resultats[actuel] : null;
   const aSignets = (navigation?.signets.length ?? 0) > 0;
+  // Le panneau de gauche : les pages, et ce que le PDF a en plus (signets, pièces jointes, calques).
+  const panneaux: Panneau[] = [
+    "pages",
+    ...(aSignets ? (["signets"] as const) : []),
+    ...((navigation?.piecesJointes.length ?? 0) > 0 ? (["pieces"] as const) : []),
+    ...(navigation && nombreDeCalques(navigation.calques) > 0 ? (["calques"] as const) : []),
+  ];
+  const panneauAffiche = panneaux.includes(panneau) ? panneau : "pages";
+  const origineCalques = navigation ? visibilitesDOrigine(navigation.calques) : {};
   return (
     <Stack ref={cadre} gap="md" h={hauteur} data-lecteur>
       {/* Onglets : les PDF ouverts, dès qu'il y en a deux. Les annotations non enregistrées y sont comptées. */}
@@ -1303,6 +1457,23 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
           onTerminer={() => setCapturer(false)}
         />
       )}
+      {pieceEnregistree && (
+        <Alert color="teal" icon={<IconCircleCheck size={20} />} title={pieceEnregistree.titre} withCloseButton onClose={() => setPieceEnregistree(null)} py={8} data-piece-enregistree>
+          <Group justify="space-between" gap="sm" wrap="wrap">
+            <Text size="sm">{pieceEnregistree.detail}</Text>
+            <Group gap="xs">
+              {/\.pdf$/i.test(pieceEnregistree.chemin) && (
+                <Button size="xs" variant="default" leftSection={<IconExternalLink size={15} />} onClick={() => onChoisir(pieceEnregistree.chemin)}>
+                  {t.piecesJointes.ouvrir}
+                </Button>
+              )}
+              <Button size="xs" variant="default" leftSection={<IconFolder size={15} />} onClick={() => void montrerDansDossier(pieceEnregistree.chemin).catch(signalerErreur)}>
+                {textes.resultat.montrer}
+              </Button>
+            </Group>
+          </Group>
+        </Alert>
+      )}
       {captureEnregistree && (
         <Alert color="teal" icon={<IconCircleCheck size={20} />} title={captureEnregistree.titre} withCloseButton onClose={() => setCaptureEnregistree(null)} py={8} data-capture-enregistree>
           <Group justify="space-between" gap="sm" wrap="wrap">
@@ -1496,22 +1667,55 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       </Modal>
 
       <Group align="stretch" gap="md" wrap="nowrap" style={{ flex: 1, minHeight: 0 }}>
-        {vignettes && formats && (formats.length > 1 || aSignets) && (
-          <div className="panneau-lateral" data-signets={aSignets || undefined}>
-            {aSignets && (
+        {vignettes && formats && (formats.length > 1 || panneaux.length > 1) && (
+          <div className="panneau-lateral" data-large={panneaux.length > 1 || undefined}>
+            {panneaux.length > 1 && (
               <SegmentedControl
                 size="xs"
                 fullWidth
-                value={panneau}
-                onChange={(valeur) => setPanneau(valeur === "signets" ? "signets" : "pages")}
-                data={[
-                  { value: "pages", label: t.pagesVignettes },
-                  { value: "signets", label: t.signets },
-                ]}
+                value={panneauAffiche}
+                onChange={(valeur) => setPanneau(valeur as Panneau)}
+                data={panneaux.map((cle) => {
+                  const { nom, icone: Icone } = PANNEAUX[cle];
+                  // À trois ou quatre, des icônes (leur nom en infobulle) ; à deux, leurs noms.
+                  return {
+                    value: cle,
+                    label:
+                      panneaux.length > 2 ? (
+                        <Tooltip label={nom} withArrow openDelay={300}>
+                          <Center>
+                            <Icone size={15} stroke={1.8} />
+                            <VisuallyHidden>{nom}</VisuallyHidden>
+                          </Center>
+                        </Tooltip>
+                      ) : (
+                        nom
+                      ),
+                  };
+                })}
+                data-panneaux
               />
             )}
-            {aSignets && panneau === "signets" ? (
-              <ColonneSignets signets={navigation!.signets} courante={courante} onSuivre={suivreLien} />
+            {panneauAffiche === "signets" && navigation ? (
+              <ColonneSignets signets={navigation.signets} courante={courante} onSuivre={suivreLien} />
+            ) : panneauAffiche === "pieces" && navigation ? (
+              <ColonnePiecesJointes
+                pieces={navigation.piecesJointes}
+                enAvant={pieceEnAvant}
+                onOuvrir={(piece) => void ouvrirPiece(piece)}
+                onEnregistrer={(piece) => void enregistrerPiece(piece)}
+                onToutEnregistrer={() => void toutEnregistrerPieces()}
+                onPage={(page) => allerA(page)}
+              />
+            ) : panneauAffiche === "calques" && navigation && visibilites ? (
+              <ColonneCalques
+                calques={navigation.calques}
+                visibilites={visibilites}
+                modifie={choixPourLeCoeur(visibilites, origineCalques) !== null}
+                enCours={calquesEnCours}
+                onBasculer={(repere, visible) => chemin && choisirCalques(chemin, basculer(visibilites, navigation.calques, repere, visible))}
+                onRetablir={() => chemin && choisirCalques(chemin, origineCalques)}
+              />
             ) : (
               <ColonneVignettes chemin={chemin} nombre={formats.length} courante={courante} onPage={(index) => allerA(index)} />
             )}
@@ -1554,6 +1758,8 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                       rangActuel={occurrenceActuelle?.page === index ? occurrenceActuelle.rang : -1}
                       liens={annoter || capturer ? undefined : navigation?.liens[index]}
                       onLien={(lien) => suivreLien(lien.destination, lien.adresse)}
+                      piecesJointes={annoter || capturer ? undefined : navigation?.piecesJointes.filter((piece) => piece.page === index && piece.zone)}
+                      onPieceJointe={montrerPieceJointe}
                       formulaire={
                         !annoter && champsSurLesPages.some((champ) => champ.widgets.some((w) => w.page === index))
                           ? (versionImage) => (
@@ -1766,6 +1972,9 @@ interface PropsPage {
   /** Liens de la page (vers une page, un site, un e-mail) ; aucun pendant l'annotation. */
   liens?: LienPdf[];
   onLien?: (lien: LienPdf) => void;
+  /** Les pièces jointes de la page (celles qui ont un trombone), et le clic sur l'une d'elles. */
+  piecesJointes?: PieceJointePdf[];
+  onPieceJointe?: (piece: PieceJointePdf) => void;
   /** Champs du formulaire de la page ; reçoit la version de l'image affichée. */
   formulaire?: (versionImage: number) => ReactNode;
   /** Signatures numériques visibles sur la page : un clic les vérifie. */
@@ -1783,7 +1992,7 @@ interface PropsPage {
  * de l'écran. Les mots, invisibles, se sélectionnent et se copient ; ceux que la recherche trouve sont
  * surlignés.
  */
-function PageLecteur({ chemin, index, format, echelle, rotation, version, racine, requete, rangActuel, refPage, couche, liens, onLien, formulaire, coucheSignatures, coucheCapture, onMenuImage, imageMontree }: PropsPage) {
+function PageLecteur({ chemin, index, format, echelle, rotation, version, racine, requete, rangActuel, refPage, couche, liens, onLien, piecesJointes, onPieceJointe, formulaire, coucheSignatures, coucheCapture, onMenuImage, imageMontree }: PropsPage) {
   const boite = useRef<HTMLDivElement | null>(null);
   const [proche, setProche] = useState(false);
   /** L'image affichée, et la version du PDF qu'elle montre. */
@@ -1917,6 +2126,25 @@ function PageLecteur({ chemin, index, format, echelle, rotation, version, racine
                 onClick={() => onLien(lien)}
                 data-lien
               />
+            );
+          })}
+        {onPieceJointe &&
+          piecesJointes?.map((piece) => {
+            const zone = piece.zone!;
+            return (
+              <button
+                key={`piece-${piece.rang}`}
+                type="button"
+                className="piece-jointe-page"
+                data-dessine={zone.dessine || undefined}
+                style={{ left: zone.x * echelle, top: zone.y * echelle, width: zone.largeur * echelle, height: zone.hauteur * echelle }}
+                title={piece.nom}
+                aria-label={piece.nom}
+                onClick={() => onPieceJointe(piece)}
+                data-piece-jointe-page={piece.nom}
+              >
+                {!zone.dessine && <IconPaperclip size={Math.max(10, Math.min(zone.largeur, zone.hauteur) * echelle * 0.8)} stroke={1.8} />}
+              </button>
             );
           })}
         {formulaire?.(image?.version ?? -1)}

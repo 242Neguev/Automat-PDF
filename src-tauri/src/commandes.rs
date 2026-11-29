@@ -480,10 +480,53 @@ pub async fn retoucher_lecture(chemin: String, retouches: Retouches) -> Result<(
     en_arriere_plan(move || operations::retoucher_lecture(&chemin, &retouches)).await
 }
 
-/// Signets et liens d'un PDF, pour le lecteur.
+/// Signets, liens, pièces jointes et calques d'un PDF, pour le lecteur.
 #[tauri::command]
 pub async fn navigation_pdf(chemin: String) -> Result<Navigation, Erreur> {
     en_arriere_plan(move || operations::navigation_pdf(&chemin)).await
+}
+
+/// Affichage des calques choisi dans le lecteur (`None` : celui du PDF), en mémoire seulement.
+#[tauri::command]
+pub async fn calques_lecture(
+    chemin: String,
+    choix: Option<Vec<crate::calques::Visibilite>>,
+) -> Result<(), Erreur> {
+    en_arriere_plan(move || operations::calques_lecture(&chemin, choix)).await
+}
+
+/// Enregistre dans `sortie` une pièce jointe du PDF (son rang et son nom, dans la liste du lecteur).
+#[tauri::command]
+pub async fn enregistrer_piece_jointe(
+    chemin: String,
+    rang: usize,
+    nom: String,
+    sortie: String,
+) -> Result<(), Erreur> {
+    en_arriere_plan(move || operations::enregistrer_piece_jointe(&chemin, rang, &nom, &sortie))
+        .await
+}
+
+/// Enregistre toutes les pièces jointes du PDF dans `dossier` ; rend les fichiers écrits.
+#[tauri::command]
+pub async fn enregistrer_pieces_jointes(
+    chemin: String,
+    dossier: String,
+) -> Result<Vec<String>, Erreur> {
+    en_arriere_plan(move || operations::enregistrer_pieces_jointes(&chemin, &dossier)).await
+}
+
+/// Une pièce jointe PDF, écrite dans le dossier temporaire pour l'ouvrir dans le lecteur.
+#[tauri::command]
+pub async fn ouvrir_piece_jointe(
+    chemin: String,
+    rang: usize,
+    nom: String,
+) -> Result<String, Erreur> {
+    let dossier = std::env::temp_dir()
+        .join("Automat-PDF")
+        .join("Pièces jointes");
+    en_arriere_plan(move || operations::ouvrir_piece_jointe(&chemin, rang, &nom, &dossier)).await
 }
 
 /// Ouvre le lien d'un PDF (page web, e-mail), après l'accord de l'utilisateur dans le lecteur.

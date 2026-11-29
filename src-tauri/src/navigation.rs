@@ -10,7 +10,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use serde::Serialize;
 
+use crate::calques::{self, Calques};
 use crate::geometrie::{Cadre, boite, rectangle, resoudre};
+use crate::pieces_jointes::{self, PieceJointe};
 
 /// Signets lus au plus (le sommaire d'un livre en compte quelques centaines).
 const SIGNETS_MAX: usize = 5000;
@@ -55,10 +57,18 @@ pub struct Lien {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Navigation {
     pub signets: Vec<Signet>,
     /// Les liens de chaque page, dans l'ordre des pages.
     pub liens: Vec<Vec<Lien>>,
+    /// Les pièces jointes du document et de ses pages (0.10.0).
+    pub pieces_jointes: Vec<PieceJointe>,
+    /// Ses calques, dans l'ordre de son panneau des calques (0.10.0).
+    pub calques: Calques,
+    /// Le panneau que le PDF demande d'ouvrir (son mode de page) : « signets », « pieces » ou
+    /// « calques ».
+    pub panneau: Option<String>,
 }
 
 /// Une adresse que le lecteur peut ouvrir sans risque : une page web ou un e-mail, sans espace ni
@@ -86,7 +96,27 @@ pub fn adresse_sure(adresse: &str) -> Option<String> {
     }
 }
 
-/// Signets et liens du document, chargé par `pdf::charger` (attributs hérités recopiés).
+/// Le panneau que le PDF demande d'ouvrir (/PageMode), s'il en demande un que le lecteur a.
+fn panneau_demande(document: &Document) -> Option<String> {
+    let mode = document
+        .catalog()
+        .ok()?
+        .get(b"PageMode")
+        .ok()
+        .map(|o| resoudre(document, o))?
+        .as_name()
+        .ok()?;
+    match mode {
+        b"UseOutlines" => Some("signets"),
+        b"UseAttachments" => Some("pieces"),
+        b"UseOC" => Some("calques"),
+        _ => None,
+    }
+    .map(str::to_string)
+}
+
+/// Signets, liens, pièces jointes et calques du document, chargé par `pdf::charger` (attributs
+/// hérités recopiés).
 pub fn navigation(document: &Document) -> Navigation {
     let lecteur = Lecteur::new(document);
     Navigation {
@@ -96,6 +126,9 @@ pub fn navigation(document: &Document) -> Navigation {
             .into_values()
             .map(|id| lecteur.liens(id))
             .collect(),
+        pieces_jointes: pieces_jointes::lister(document),
+        calques: calques::lire(document),
+        panneau: panneau_demande(document),
     }
 }
 

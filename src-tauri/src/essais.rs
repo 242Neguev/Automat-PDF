@@ -1032,3 +1032,161 @@ pub fn pdf_signe(options: &PdfSigne) -> Vec<u8> {
     octets[debut + 1..debut + 1 + hexa.len()].copy_from_slice(hexa.as_bytes());
     octets
 }
+
+/// Un plan sur une page, avec quatre calques : « Murs » (et sous lui « Cotes », masqué à
+/// l'ouverture), puis un groupe « Langue » de deux calques exclusifs, « Anglais » verrouillé.
+/// Chacun écrit son mot dans le contenu.
+pub fn pdf_calques() -> Vec<u8> {
+    let mut document = Document::with_version("1.7");
+    let police = document.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+    });
+    let calque = |document: &mut Document, nom: &str| {
+        document.add_object(dictionary! {
+            "Type" => "OCG", "Name" => Object::string_literal(nom),
+        })
+    };
+    let murs = calque(&mut document, "Murs");
+    let cotes = calque(&mut document, "Cotes");
+    let francais = calque(&mut document, "Français");
+    let anglais = calque(&mut document, "Anglais");
+    let contenu = "/OC /M BDC BT /F1 20 Tf 72 700 Td (Murs) Tj ET EMC \
+                   /OC /C BDC BT /F1 20 Tf 72 650 Td (Cotes) Tj ET EMC \
+                   /OC /FR BDC BT /F1 20 Tf 72 600 Td (Bonjour) Tj ET EMC \
+                   /OC /EN BDC BT /F1 20 Tf 72 550 Td (Hello) Tj ET EMC";
+    let flux = document.add_object(lopdf::Stream::new(
+        lopdf::Dictionary::new(),
+        contenu.as_bytes().to_vec(),
+    ));
+    let page = document.add_object(dictionary! {
+        "Type" => "Page", "Contents" => flux,
+        "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        "Resources" => dictionary! {
+            "Font" => dictionary! { "F1" => police },
+            "Properties" => dictionary! { "M" => murs, "C" => cotes, "FR" => francais, "EN" => anglais },
+        },
+    });
+    let arbre = document.add_object(dictionary! {
+        "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1,
+    });
+    document
+        .get_dictionary_mut(page)
+        .unwrap()
+        .set("Parent", arbre);
+    let ordre = vec![
+        Object::Reference(murs),
+        Object::Array(vec![Object::Reference(cotes)]),
+        Object::Array(vec![
+            Object::string_literal("Langue"),
+            Object::Reference(francais),
+            Object::Reference(anglais),
+        ]),
+    ];
+    let proprietes = document.add_object(dictionary! {
+        "OCGs" => vec![murs.into(), cotes.into(), francais.into(), anglais.into()],
+        "D" => dictionary! {
+            "Order" => ordre,
+            "OFF" => vec![Object::Reference(cotes), Object::Reference(anglais)],
+            "RBGroups" => vec![Object::Array(vec![francais.into(), anglais.into()])],
+            "Locked" => vec![Object::Reference(anglais)],
+        },
+    });
+    let catalogue = document.add_object(dictionary! {
+        "Type" => "Catalog", "Pages" => arbre, "OCProperties" => proprietes,
+    });
+    document.trailer.set("Root", catalogue);
+    let mut octets = Vec::new();
+    document.save_to(&mut octets).unwrap();
+    octets
+}
+
+/// Un dossier d'une page avec trois pièces jointes : du document, « facture.xml » (décrite, datée,
+/// sa taille déclarée, aussi fichier associé du catalogue) et « outil.exe » ; de la page 1, par un
+/// commentaire « pièce jointe », « Attestation.pdf » (un PDF compressé, sans taille déclarée).
+pub fn pdf_pieces_jointes() -> Vec<u8> {
+    let mut document = Document::with_version("1.7");
+    let police = document.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+    });
+    let fichier =
+        |document: &mut Document, nom: &str, contenu: &[u8], details: lopdf::Dictionary| {
+            let mut flux = lopdf::Stream::new(details, contenu.to_vec());
+            flux.dict
+                .set("Type", Object::Name(b"EmbeddedFile".to_vec()));
+            let _ = flux.compress();
+            let flux = document.add_object(flux);
+            document.add_object(dictionary! {
+                "Type" => "Filespec",
+                "F" => Object::string_literal(nom),
+                "UF" => Object::string_literal(nom),
+                "EF" => dictionary! { "F" => flux },
+            })
+        };
+    let facture = fichier(
+        &mut document,
+        "facture.xml",
+        b"<facture>42</facture>",
+        dictionary! {
+            "Subtype" => "text/xml",
+            "Params" => dictionary! {
+                "Size" => 21,
+                "ModDate" => Object::string_literal("D:20261128143500+01'00'"),
+            },
+        },
+    );
+    document.get_dictionary_mut(facture).unwrap().set(
+        "Desc",
+        crate::annotations::texte_pdf("Facture électronique"),
+    );
+    let outil = fichier(
+        &mut document,
+        "outil.exe",
+        b"MZ\x90\x00programme",
+        lopdf::Dictionary::new(),
+    );
+    let attestation = fichier(
+        &mut document,
+        "Attestation.pdf",
+        &pdf_herite(1, "Attestation"),
+        dictionary! { "Subtype" => "application/pdf" },
+    );
+    let commentaire = document.add_object(dictionary! {
+        "Type" => "Annot", "Subtype" => "FileAttachment",
+        "Rect" => vec![500.into(), 700.into(), 520.into(), 724.into()],
+        "FS" => attestation, "Name" => "Paperclip",
+    });
+    let contenu = "BT /F1 24 Tf 72 720 Td (Dossier complet) Tj ET";
+    let flux = document.add_object(lopdf::Stream::new(
+        lopdf::Dictionary::new(),
+        contenu.as_bytes().to_vec(),
+    ));
+    let page = document.add_object(dictionary! {
+        "Type" => "Page", "Contents" => flux,
+        "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        "Resources" => dictionary! { "Font" => dictionary! { "F1" => police } },
+        "Annots" => vec![Object::Reference(commentaire)],
+    });
+    let arbre = document.add_object(dictionary! {
+        "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1,
+    });
+    document
+        .get_dictionary_mut(page)
+        .unwrap()
+        .set("Parent", arbre);
+    let catalogue = document.add_object(dictionary! {
+        "Type" => "Catalog", "Pages" => arbre,
+        "Names" => dictionary! {
+            "EmbeddedFiles" => dictionary! {
+                "Names" => vec![
+                    Object::string_literal("facture.xml"), Object::Reference(facture),
+                    Object::string_literal("outil.exe"), Object::Reference(outil),
+                ],
+            },
+        },
+        "AF" => vec![Object::Reference(facture)],
+    });
+    document.trailer.set("Root", catalogue);
+    let mut octets = Vec::new();
+    document.save_to(&mut octets).unwrap();
+    octets
+}

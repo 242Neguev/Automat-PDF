@@ -527,7 +527,8 @@ html[data-fenetre="verre"][data-mantine-color-scheme="light"] {
   color: var(--mantine-color-eau-6);
 }
 
-/* Panneau de gauche du lecteur : vignettes des pages, ou signets (sommaire) quand le PDF en a. */
+/* Panneau de gauche du lecteur : vignettes des pages, ou ce que le PDF a en plus (signets,
+   pièces jointes, calques), au choix. */
 .panneau-lateral {
   display: flex;
   flex-direction: column;
@@ -535,18 +536,22 @@ html[data-fenetre="verre"][data-mantine-color-scheme="light"] {
   flex-shrink: 0;
   min-height: 0;
 }
-.panneau-lateral[data-signets] {
+.panneau-lateral[data-large] {
   width: 216px;
 }
 .panneau-lateral > .colonne-vignettes,
-.panneau-lateral > .colonne-signets {
+.panneau-lateral > .colonne-signets,
+.panneau-lateral > .colonne-pieces-jointes,
+.panneau-lateral > .colonne-calques {
   flex: 1;
   min-height: 0;
 }
-.panneau-lateral[data-signets] > .colonne-vignettes {
+.panneau-lateral[data-large] > .colonne-vignettes {
   width: auto;
 }
-.colonne-signets {
+.colonne-signets,
+.colonne-pieces-jointes,
+.colonne-calques {
   overflow-y: auto;
   padding: 8px 6px;
   border-radius: var(--mantine-radius-lg);
@@ -1207,4 +1212,65 @@ textarea.champ-pdf__saisie {
   outline-offset: 1px;
   background: rgba(30, 110, 114, 0.12);
   pointer-events: none;
+}
+
+/* Pièces jointes et calques du PDF, dans le panneau de gauche du lecteur (0.10.0). */
+.colonne-pieces-jointes,
+.colonne-calques {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.piece-jointe {
+  padding: 6px 6px 8px;
+  border-radius: 8px;
+  background-color: var(--automat-survol-fond);
+}
+.piece-jointe__icone {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--mantine-color-eau-6);
+}
+.calque {
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+.calque:hover {
+  background-color: var(--automat-survol-fond);
+}
+.calque__groupe {
+  padding: 6px 4px 0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.calque__verrou {
+  flex-shrink: 0;
+  color: var(--mantine-color-dimmed);
+}
+.piece-jointe[data-en-avant] {
+  background-color: var(--automat-actif-fond);
+  outline: 1.5px solid var(--mantine-color-eau-6);
+}
+/* Le trombone d'une pièce jointe sur sa page : cliqué, son panneau s'ouvre. Sans apparence dans le
+   PDF, le lecteur le dessine. */
+.piece-jointe-page {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--mantine-color-eau-7);
+  cursor: pointer;
+}
+.piece-jointe-page:not([data-dessine]) {
+  background: rgba(30, 110, 114, 0.1);
+}
+.piece-jointe-page:hover,
+.piece-jointe-page:focus-visible {
+  background: rgba(30, 110, 114, 0.16);
+  outline: 1px solid rgba(30, 110, 114, 0.5);
 }
