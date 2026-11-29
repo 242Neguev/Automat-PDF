@@ -331,6 +331,25 @@ pub async fn retirer_informations(
     en_arriere_plan(move || operations::retirer_informations(&chemin, choix, &sortie)).await
 }
 
+/// Ce que l'enregistrement en PDF/A changerait.
+#[tauri::command]
+pub async fn examiner_pdfa(
+    chemin: String,
+    options: crate::pdfa::OptionsPdfa,
+) -> Result<crate::pdfa::Examen, Erreur> {
+    en_arriere_plan(move || operations::examiner_pdfa(&chemin, options)).await
+}
+
+/// Enregistre dans `sortie` la copie du PDF au format PDF/A.
+#[tauri::command]
+pub async fn convertir_pdfa(
+    chemin: String,
+    options: crate::pdfa::OptionsPdfa,
+    sortie: String,
+) -> Result<crate::pdfa::Examen, Erreur> {
+    en_arriere_plan(move || operations::convertir_pdfa(&chemin, options, &sortie)).await
+}
+
 /// Taille d'un fichier, en octets.
 #[tauri::command]
 pub async fn taille_fichier(chemin: String) -> Result<u64, Erreur> {

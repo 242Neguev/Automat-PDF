@@ -676,7 +676,7 @@ pub(crate) fn nettoyer_page(
 }
 
 /// Remplace une page par son image, zones noircies.
-fn page_en_image(
+pub(crate) fn page_en_image(
     document: &mut Document,
     page: ObjectId,
     (largeur, hauteur, mut pixels): (u32, u32, Vec<u8>),

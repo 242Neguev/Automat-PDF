@@ -174,7 +174,11 @@ fn lire_pages(
 
 /// La couche de texte invisible d'une page : chaque mot reconnu, à sa place sur l'image, à la
 /// hauteur de sa ligne, étiré à la largeur du mot (Helvetica, mode de rendu 3 : invisible).
-fn poser(document: &mut Document, page: ObjectId, lignes: &[Ligne]) -> Result<(), Erreur> {
+pub(crate) fn poser(
+    document: &mut Document,
+    page: ObjectId,
+    lignes: &[Ligne],
+) -> Result<(), Erreur> {
     let dictionnaire = document
         .get_dictionary(page)
         .map_err(|_| Erreur::simple("Une page n'a pas pu être lue."))?

@@ -6,6 +6,8 @@ export function mots(texte: string): string[] {
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
+    // « PDF/A », « pdf-a » : un seul mot, celui du format d'archivage.
+    .replace(/\bpdf[\/-]a\b/g, "pdfa")
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 }

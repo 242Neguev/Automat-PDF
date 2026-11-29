@@ -652,6 +652,14 @@ export const textes = {
       motsCles:
         "ocr reconnaissance reconnaître texte caractères scan scans scanné scanner numérisé numériser rechercher chercher copier cherchable lire photo",
     },
+    pdfa: {
+      titre: "Archiver en PDF/A",
+      description: "Le format exigé pour l'archivage",
+      sousTitre:
+        "Enregistrer une copie au format PDF/A, celui de l'archivage, demandé par certaines administrations : polices incorporées, couleurs définies, rien qui dépende d'un logiciel ou d'Internet. L'original ne change pas.",
+      motsCles:
+        "pdfa archivage archiver archive archives conserver conservation durable long terme norme iso 19005 administration tribunal greffe dépôt légal marchés publics conforme conformité 2b 3b",
+    },
     parPersonne: {
       titre: "Séparer par personne",
       description: "Bulletins de paie, attestations…",
@@ -1116,6 +1124,42 @@ export const textes = {
       `Une partie d'un calque masqué reste ${pages.length > 1 ? "sur les pages" : "sur la page"} ${pages.join(", ")} : son texte est mêlé à celui de la page. Elle reste masquée.`,
     restes: (noms: string) => `Pas entièrement retiré : ${noms}.`,
     reecrit: "Le PDF a été réécrit d'un seul tenant.",
+  },
+  pdfa: {
+    choisir: "Choisir le PDF…",
+    autre: "Choisir un autre PDF…",
+    lecture: "Lecture du PDF…",
+    titre: "La copie au format PDF/A",
+    norme: (norme: string) =>
+      norme === "PDF/A-3b"
+        ? "Au format PDF/A-3b, qui garde les pièces jointes (norme ISO 19005-3)."
+        : "Au format PDF/A-2b, le plus demandé pour l'archivage (norme ISO 19005-2).",
+    declare: (norme: string) => `Ce PDF se déclare déjà ${norme} : la copie est refaite et vérifiée point par point.`,
+    fidele: "Les pages restent telles qu'on les voit. Le profil de couleur et les métadonnées (titre, auteur, dates) sont ajoutés.",
+    polices: (noms: string[]) => `${noms.length > 1 ? "Polices incorporées" : "Police incorporée"} : ${noms.join(", ")}`,
+    policesAide: (n: number) => `${n > 1 ? "Elles sont mises" : "Elle est mise"} dans le fichier : il s'affichera à l'identique sur n'importe quel ordinateur.`,
+    absentes: (noms: string[]) => `${noms.length > 1 ? "Polices absentes du PDF" : "Police absente du PDF"} : ${noms.join(", ")}`,
+    absentesAide: (pages: string, plusieurs: boolean) =>
+      `${pages.charAt(0).toUpperCase()}${pages.slice(1)} ${plusieurs ? "seront enregistrées" : "sera enregistrée"} en image, ${plusieurs ? "telles qu'on les voit" : "telle qu'on la voit"} ; le texte reste cherchable et copiable.`,
+    piecesJointes: (n: number) => `${n} pièce${n > 1 ? "s" : ""} jointe${n > 1 ? "s" : ""}`,
+    piecesRetirees: (n: number) => `${n > 1 ? "Retirées" : "Retirée"} de la copie : le PDF/A-2b n'accepte pas de pièces jointes.`,
+    garderPieces: (n: number) => `${n > 1 ? "Les garder" : "La garder"} dans la copie (PDF/A-3b)`,
+    garderAide: "Le PDF/A-3b est accepté pour l'archivage, mais pas encore partout : vérifiez ce que demande le destinataire.",
+    actions: (n: number) => `${n} script${n > 1 ? "s" : ""} ou action${n > 1 ? "s" : ""} retiré${n > 1 ? "s" : ""}`,
+    actionsAide: "Un PDF/A ne lance ni programme, ni script, ni son.",
+    annotations: (n: number) => `${n} commentaire${n > 1 ? "s" : ""} retiré${n > 1 ? "s" : ""}`,
+    annotationsAide: "Sons, vidéos, objets 3D, ou commentaires sans apparence à montrer.",
+    restrictions: "Restrictions retirées (impression, copie…)",
+    restrictionsAide: "Un PDF/A n'est jamais protégé.",
+    cmjn: "Couleurs d'impression (CMJN) décrites par un profil de couleur",
+    signe: "Ce PDF est signé numériquement : sa copie PDF/A ne portera plus de signature valable. Gardez aussi l'original signé.",
+    creer: "Créer le PDF/A…",
+    nomFichier: (base: string) => `${base} - PDF-A.pdf`,
+    cree: "PDF/A enregistré",
+    fait: (norme: string) => `Au format ${norme}, prêt pour l'archivage.`,
+    pagesFaites: (pages: string, plusieurs: boolean) =>
+      `${pages.charAt(0).toUpperCase()}${pages.slice(1)} ${plusieurs ? "ont été enregistrées" : "a été enregistrée"} en image : une police n'a pas pu être incorporée.`,
+    signatureRetiree: "La copie ne porte plus de signature numérique valable : gardez aussi l'original signé.",
   },
   motDePasse: {
     modes: { proteger: "Protéger", retirer: "Retirer le mot de passe" },

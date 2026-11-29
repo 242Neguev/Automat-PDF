@@ -278,8 +278,39 @@ export const inventaireInformations = (chemin: string) => invoke<InventaireInfor
 export const retirerInformations = (chemin: string, choix: ChoixInformations, sortie: string) =>
   invoke<{ apres: InventaireInformations; calquesRestants: number[] }>("retirer_informations", { chemin, choix, sortie });
 
+export interface OptionsPdfa {
+  /** Garder les pièces jointes : la copie devient PDF/A-3b (le PDF/A-2b ne les accepte pas). */
+  garderPiecesJointes: boolean;
+}
+
+/** Ce que l'enregistrement en PDF/A change (avant : examen ; après : ce qui a été fait). */
+export interface ExamenPdfa {
+  /** « PDF/A-2b », ou « PDF/A-3b » quand des pièces jointes sont gardées. */
+  norme: string;
+  /** Ce que le PDF déclare déjà être (« PDF/A-1b »…), d'après ses métadonnées. */
+  declare: string | null;
+  /** Polices standard incorporées. */
+  policesIncorporees: string[];
+  /** Polices qui ne peuvent pas l'être : leurs pages passent en image. */
+  policesAbsentes: string[];
+  /** Pages (à partir de 1) remplacées par leur image, le texte gardé invisible par-dessus. */
+  pagesEnImage: number[];
+  piecesJointes: string[];
+  piecesJointesGardees: boolean;
+  actionsRetirees: number;
+  annotationsRetirees: number;
+  signe: boolean;
+  restrictionsRetirees: boolean;
+  couleursCmjn: boolean;
+}
+
+export const examinerPdfa = (chemin: string, options: OptionsPdfa) => invoke<ExamenPdfa>("examiner_pdfa", { chemin, options });
+
+/** Enregistre dans `sortie` la copie du PDF au format PDF/A ; renvoie ce qui a changé. */
+export const convertirPdfa = (chemin: string, options: OptionsPdfa, sortie: string) => invoke<ExamenPdfa>("convertir_pdfa", { chemin, options, sortie });
+
 /** Taille d'un fichier, en octets. */
-export const tailleFichier = (chemin: string) => invoke<number>("taille_fichier", { chemin });
+export const tailleFichier =(chemin: string) => invoke<number>("taille_fichier", { chemin });
 
 export interface OptionsProtection {
   motDePasse: string;

@@ -641,6 +641,25 @@ pub fn retirer_informations(
     Ok(retrait)
 }
 
+/// Ce que l'enregistrement en PDF/A changerait (outil « Archiver en PDF/A »).
+pub fn examiner_pdfa(
+    chemin: &str,
+    options: crate::pdfa::OptionsPdfa,
+) -> Result<crate::pdfa::Examen, Erreur> {
+    crate::pdfa::examiner(memoire::pdf(chemin)?, &nom_de(chemin), options)
+}
+
+/// Enregistre dans `sortie` la copie du PDF au format PDF/A ; renvoie ce qui a changé.
+pub fn convertir_pdfa(
+    chemin: &str,
+    options: crate::pdfa::OptionsPdfa,
+    sortie: &str,
+) -> Result<crate::pdfa::Examen, Erreur> {
+    let (pdf, examen) = crate::pdfa::convertir(memoire::pdf(chemin)?, &nom_de(chemin), options)?;
+    fichiers::enregistrer(sortie, &pdf)?;
+    Ok(examen)
+}
+
 /// Taille d'un fichier, en octets.
 pub fn taille_fichier(chemin: &str) -> Result<u64, Erreur> {
     std::fs::metadata(chemin)

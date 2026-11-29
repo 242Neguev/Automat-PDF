@@ -47,6 +47,22 @@ describe("recherche d'une tâche", () => {
     expect(trouver("filigrane logo")).toEqual(["marques"]);
   });
 
+  it("mène au PDF/A, écrit de toutes les façons", () => {
+    expect(mots("Enregistrer en PDF/A-2b")).toEqual(["enregistrer", "en", "pdfa", "2b"]);
+    expect(mots("un pdf/avec")).toEqual(["un", "pdf", "avec"]);
+    for (const recherche of ["pdf/a", "PDF-A", "pdfa", "archiver", "archivage d'une facture", "conserver un contrat"]) {
+      expect(trouver(recherche)?.[0], recherche).toBe("pdfa");
+    }
+    // Les autres conversions ne le trouvent pas.
+    for (const [recherche, outil] of [
+      ["pdf en word", "pdfEnWord"],
+      ["pdf en texte", "pdfEnTexte"],
+    ]) {
+      expect(trouver(recherche)).toContain(outil);
+      expect(trouver(recherche)).not.toContain("pdfa");
+    }
+  });
+
   it("accepte un début de mot et un pluriel", () => {
     expect(trouver("sign")).toEqual(["signature"]);
     expect(trouver("signatures")).toEqual(["signature"]);

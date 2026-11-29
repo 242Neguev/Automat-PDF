@@ -282,7 +282,7 @@ fn feuilles<'a>(
 }
 
 /// L'arbre de noms `cle` du catalogue (`/Names /EmbeddedFiles`, `/Names /JavaScript`).
-fn arbre<'a>(document: &'a Document, cle: &[u8]) -> Vec<&'a Object> {
+pub(crate) fn arbre<'a>(document: &'a Document, cle: &[u8]) -> Vec<&'a Object> {
     let mut sortie = Vec::new();
     if let Some(racine) = document
         .catalog()
@@ -297,7 +297,7 @@ fn arbre<'a>(document: &'a Document, cle: &[u8]) -> Vec<&'a Object> {
 
 /// Les pièces jointes : fichiers joints au document, aux commentaires « pièce jointe », et
 /// fichiers associés (`/AF`, PDF/A-3) ; chacune une fois.
-fn pieces_jointes(document: &Document) -> Vec<PieceJointe> {
+pub(crate) fn pieces_jointes(document: &Document) -> Vec<PieceJointe> {
     let mut specifications: Vec<&Object> = arbre(document, b"EmbeddedFiles");
     for annotation in toutes_les_annotations(document) {
         if nom(document, annotation, b"Subtype") == Some(b"FileAttachment")
@@ -737,7 +737,7 @@ fn retirer_annotations(document: &mut Document, choix: Choix) {
 }
 
 /// Retire de l'arbre des noms du catalogue l'entrée `cle`, et l'arbre s'il ne reste rien.
-fn retirer_du_catalogue_noms(document: &mut Document, cle: &[u8]) {
+pub(crate) fn retirer_du_catalogue_noms(document: &mut Document, cle: &[u8]) {
     let reference = document
         .catalog()
         .ok()
@@ -763,7 +763,7 @@ fn retirer_du_catalogue_noms(document: &mut Document, cle: &[u8]) {
     }
 }
 
-fn retirer_pieces_jointes(document: &mut Document) {
+pub(crate) fn retirer_pieces_jointes(document: &mut Document) {
     retirer_du_catalogue_noms(document, b"EmbeddedFiles");
     if let Ok(catalogue) = document.catalog_mut() {
         catalogue.remove(b"Collection");

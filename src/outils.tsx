@@ -1,6 +1,7 @@
 // Les outils de l'application, rangés par groupes : menu de gauche, accueil, fichiers reçus.
 import type { ComponentType } from "react";
 import {
+  IconArchive,
   IconArrowsExchange,
   IconArrowsMinimize,
   IconCrop,
@@ -37,6 +38,7 @@ import type { SorteFichier } from "./pages/commun/reception";
 import ExtraireImages from "./pages/convertir/ExtraireImages";
 import Numeriser from "./pages/convertir/Numeriser";
 import OfficeEnPdf from "./pages/convertir/OfficeEnPdf";
+import PdfA from "./pages/convertir/PdfA";
 import PdfEnTexte from "./pages/convertir/PdfEnTexte";
 import PdfEnWord from "./pages/convertir/PdfEnWord";
 import ReconnaitreTexte from "./pages/convertir/ReconnaitreTexte";
@@ -136,6 +138,7 @@ export const GROUPES: Groupe[] = [
       { cle: "pdfEnTexte", icone: IconFileTypeTxt, page: PdfEnTexte, accepte: ["pdf"] },
       { cle: "numeriser", icone: IconScan, page: Numeriser, accepte: [] },
       { cle: "ocr", icone: IconTextScan2, page: ReconnaitreTexte, accepte: ["pdf"] },
+      { cle: "pdfa", icone: IconArchive, page: PdfA, accepte: ["pdf"] },
     ],
   },
 ];

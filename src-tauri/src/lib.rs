@@ -4,6 +4,7 @@ mod applescript;
 mod capture;
 mod caviardage;
 mod cms;
+mod codages;
 mod commandes;
 mod commentaires;
 mod compression;
@@ -18,6 +19,7 @@ mod essais;
 mod fichiers;
 mod formulaires;
 mod geometrie;
+mod icc;
 mod images;
 mod images_pdf;
 mod imposition;
@@ -43,6 +45,7 @@ mod ouverture;
 mod pdf;
 mod pdf_en_texte;
 mod pdf_en_word;
+mod pdfa;
 mod pilotage;
 mod pixels;
 mod police;
@@ -251,6 +254,8 @@ pub fn run() {
             commandes::caviarder_pdf,
             commandes::inventaire_informations,
             commandes::retirer_informations,
+            commandes::examiner_pdfa,
+            commandes::convertir_pdfa,
             commandes::proteger_pdf,
             commandes::deverrouiller_pdf,
             commandes::deverrouiller_lecture,
