@@ -551,6 +551,16 @@ pub fn apposer_image(
     fichiers::enregistrer(sortie, &pdf::ecrire(document)?)
 }
 
+/// Ce que deviendra une correction du lecteur, avant d'enregistrer : écrite dans la police du
+/// document (et son tracé), ou dans une police proche.
+pub fn apercu_correction(
+    chemin: &str,
+    correction: &Annotation,
+) -> Result<annotations::ApercuCorrection, Erreur> {
+    let document = pdf::charger(&memoire::pdf(chemin)?, &nom_de(chemin))?;
+    annotations::apercu_correction(&document, correction)
+}
+
 /// Enregistre dans `sortie` le PDF annoté dans le lecteur : surlignages et notes (annotations PDF),
 /// texte et images (dans le contenu des pages).
 ///

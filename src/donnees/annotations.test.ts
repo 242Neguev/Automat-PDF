@@ -6,6 +6,7 @@ import {
   estMontant,
   extraitSurligne,
   HISTORIQUE_VIDE,
+  lettresAbsentes,
   motsDeLaLigne,
   memeValeur,
   nomAnnote,
@@ -144,6 +145,16 @@ describe("corriger un mot ou un montant", () => {
     expect(policeCss("Courier New")).toContain("Courier");
     expect(policeCss("DejaVu Sans")).toContain("Arial");
     expect(policeCss("Calibri")).toContain("Arial");
+  });
+
+  it("dit les lettres que la police du document n'a pas, une fois chacune", () => {
+    // Une police incorporée en partie : seulement les lettres du document.
+    const lettres = "Tolat 0125";
+    expect(lettresAbsentes("Total 1250", lettres)).toEqual([]);
+    expect(lettresAbsentes("Totalité 1290", lettres)).toEqual(["i", "é", "9"]);
+    expect(lettresAbsentes("été", lettres)).toEqual(["é"]);
+    // Les espaces s'écrivent toujours, même absentes de la police.
+    expect(lettresAbsentes("1\u00a0250 0", "0125")).toEqual([]);
   });
 });
 

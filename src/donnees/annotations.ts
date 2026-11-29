@@ -319,6 +319,13 @@ export function correctionDe(mots: MotComplet[], rangs: number[], page: number):
   };
 }
 
+/** Les caractères du texte que la police du document n'a pas (une police incorporée en partie n'a
+ * que ceux du document), chacun une fois. Les espaces s'écrivent toujours. */
+export function lettresAbsentes(texte: string, lettres: string): string[] {
+  const presentes = new Set(lettres);
+  return [...new Set([...texte].filter((c) => !/\s/u.test(c) && !presentes.has(c)))];
+}
+
 /** Police d'affichage proche, comme le cœur la choisit (police.rs, Famille::de). */
 export function policeCss(famille: string): string {
   const nom = famille.toLowerCase();

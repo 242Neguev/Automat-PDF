@@ -6,8 +6,9 @@
 //! - Texte et images s'écrivent dans le contenu de la page, comme Numéros et tampon et Signature
 //!   ou cachet.
 //! - Correction d'un mot ou d'un montant : ses caractères sont retirés du fichier (comme le fait
-//!   Masquer des passages), puis le nouveau texte est écrit à sa place, dans une police standard
-//!   proche, à la même taille et dans la même couleur.
+//!   Masquer des passages), puis le nouveau texte est écrit à sa place, à la même taille et dans la
+//!   même couleur : dans la police d'origine quand elle a toutes ses lettres (0.10.0 ; une police
+//!   incorporée en partie n'a que celles du document), sinon dans une police standard proche.
 //! - Correcteur blanc : tout ce qui est sous la zone est retiré du fichier, puis recouvert de blanc.
 //! - Commentaires (0.6.0) : passages soulignés ou barrés, formes (rectangle, ellipse, ligne, flèche),
 //!   dessin à main levée et tampons prêts (APPROUVÉ, PAYÉ…) deviennent de vraies annotations PDF
@@ -18,15 +19,16 @@
 //! compris), depuis son coin en haut à gauche, comme les mots de `texte::mots`.
 
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat, dictionary};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::f64::consts::FRAC_PI_6;
 
-use crate::caviardage::{self, Nettoyage, Rect};
+use crate::caviardage::{self, Nettoyage, Rect, Retire};
 use crate::erreur::Erreur;
 use crate::geometrie::{Cadre, Matrice, boite};
 use crate::images::ImagePdf;
 use crate::marques::{self, Placement};
 use crate::police::{self, Famille};
+use crate::police_origine::{self, Ecrit, EtatTexte, PoliceOrigine};
 
 /// Interligne du texte écrit, en tailles de police (le lecteur affiche le même).
 pub const INTERLIGNE: f64 = 1.2;
@@ -1045,21 +1047,266 @@ fn couvrir_de_blanc(
     })
 }
 
-/// Bande à nettoyer pour corriger un mot : au milieu de la hauteur de ses lettres, rentrée sur les
-/// côtés. Elle touche les caractères du mot (leur boîte va de la descente à la montée de la police),
-/// pas ceux d'à côté ni ceux des lignes du dessus et du dessous.
+/// Bande à nettoyer pour corriger un mot : au milieu de la hauteur de ses lettres, d'un bord du mot
+/// à l'autre. Elle touche les caractères du mot (leur boîte va de la descente à la montée de la
+/// police), pas ceux des lignes du dessus et du dessous ; le nettoyage d'une correction ne retire
+/// que ceux dont le milieu est entre ses bords : pas ceux d'à côté, même une espace qui déborde sur
+/// le mot (texte justifié serré).
 fn bande(x: f64, fin: f64, ligne: f64, taille: f64) -> Zone {
     Zone {
-        x: x + 0.4,
+        x,
         y: ligne - 0.55 * taille,
-        largeur: (fin - x - 0.8).max(0.1),
+        largeur: (fin - x).max(0.1),
         hauteur: 0.4 * taille,
     }
 }
 
-/// Retire ce qu'il faut sous les correcteurs et sous les mots corrigés, puis écrit les corrections.
-/// Le nettoyage réécrit le contenu de la page : il passe avant les autres annotations, qui restent
-/// ainsi par-dessus.
+/// Un nombre d'un contenu de page, avec au plus `decimales` chiffres après la virgule.
+fn nombre(valeur: f64, decimales: usize) -> String {
+    let ecrit = format!("{valeur:.decimales$}");
+    let ecrit = if ecrit.contains('.') {
+        ecrit.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &ecrit
+    };
+    match ecrit {
+        "-0" | "" => "0".to_string(),
+        autre => autre.to_string(),
+    }
+}
+
+/// Les six nombres d'une matrice, pour Tm ou cm.
+fn operandes_matrice(matrice: Matrice) -> String {
+    let [a, b, c, d, e, f] = matrice.0;
+    format!(
+        "{} {} {} {} {} {}",
+        nombre(a, 6),
+        nombre(b, 6),
+        nombre(c, 6),
+        nombre(d, 6),
+        nombre(e, 3),
+        nombre(f, 3)
+    )
+}
+
+/// L'état du texte d'origine qui n'est pas celui par défaut : échelle, espacements, élévation.
+fn operateurs_etat(etat: &EtatTexte) -> String {
+    let mut operateurs = String::new();
+    if (etat.echelle - 1.0).abs() > 1e-6 {
+        operateurs.push_str(&format!("{} Tz ", nombre(etat.echelle * 100.0, 3)));
+    }
+    for (valeur, operateur) in [
+        (etat.espacement, "Tc"),
+        (etat.espacement_mots, "Tw"),
+        (etat.elevation, "Ts"),
+    ] {
+        // Un espacement mesuré presque nul (arrondis des positions) ne s'écrit pas.
+        let ecrit = nombre(valeur, 4);
+        if ecrit != "0" {
+            operateurs.push_str(&format!("{ecrit} {operateur} "));
+        }
+    }
+    operateurs
+}
+
+/// La valeur de la ressource /Font `nom` d'une page (une référence, le plus souvent).
+fn police_de_la_page(document: &Document, page: ObjectId, nom: &[u8]) -> Option<Object> {
+    let dictionnaire = document.get_dictionary(page).ok()?;
+    let ressources = crate::pdf::dictionnaire(document, dictionnaire, b"Resources")?;
+    let polices = crate::pdf::dictionnaire(document, ressources, b"Font")?;
+    polices.get(nom).ok().cloned()
+}
+
+/// L'espace moyen entre deux lettres voisines de l'ancien texte, en plus de leurs largeurs, dans
+/// le repère du texte de `premier` : celui de Tc, et des décalages d'un texte posé lettre par
+/// lettre. Les espaces entre les mots n'y comptent pas. `None` pour une seule lettre.
+fn espacement_mesure(retires: &[&Retire], premier: &Retire) -> Option<f64> {
+    let inverse = premier.matrice.inverse();
+    let mut places: Vec<(f64, &Retire)> = retires
+        .iter()
+        .map(|r| {
+            let (x, y) = r.matrice.point(0.0, 0.0);
+            (inverse.point(x, y).0, *r)
+        })
+        .collect();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let ecarts: Vec<f64> = places
+        .windows(2)
+        .filter_map(|paire| {
+            let ((x0, lettre), (x1, _)) = (paire[0], paire[1]);
+            let ecart = x1 - x0 - lettre.largeur;
+            (lettre.octets != b" " && ecart.abs() < 0.25 * premier.taille.abs() * premier.echelle)
+                .then_some(ecart)
+        })
+        .collect();
+    (!ecarts.is_empty()).then(|| ecarts.iter().sum::<f64>() / ecarts.len() as f64)
+}
+
+/// La police des caractères qu'une correction retire, et l'état de leur texte : de quoi écrire le
+/// nouveau texte à leur place, comme eux.
+struct Origine {
+    /// La ressource de la police sur la page (le même objet sera désigné), et ce qu'elle sait écrire.
+    objet: Object,
+    police: PoliceOrigine,
+    etat: EtatTexte,
+    /// Matrice du texte au début de l'ancien texte, et le bout du dessin de son dernier caractère,
+    /// dans le repère de la page.
+    matrice: Matrice,
+    fin: (f64, f64),
+}
+
+impl Origine {
+    /// D'après les caractères retirés sous une correction et les bords du mot sur la ligne de base
+    /// (`debut`, `fin`, dans le repère de la page) : le caractère retiré qui commence le mot donne
+    /// la police et l'état du texte (pas une espace d'avant, que la bande a pu toucher). `None`
+    /// s'il n'y en a pas, si le texte était invisible (scan), ou si sa police ne se prête pas à
+    /// l'écriture. `contours_pour` : les lettres à tracer.
+    fn de(
+        document: &Document,
+        page: ObjectId,
+        retires: &[&Retire],
+        (debut, fin): ((f64, f64), (f64, f64)),
+        contours_pour: &str,
+    ) -> Option<Origine> {
+        let distance = |r: &Retire| {
+            let (x, y) = r.matrice.point(0.0, 0.0);
+            (x - debut.0).hypot(y - debut.1)
+        };
+        let premier = retires
+            .iter()
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+        if premier.invisible() {
+            return None;
+        }
+        let objet = police_de_la_page(document, page, &premier.police)?;
+        let police = PoliceOrigine::lire(document, &objet, contours_pour)?;
+        // L'espacement des lettres de l'ancien texte, Tc et décalages de TJ compris (texte posé
+        // lettre par lettre) : le nouveau texte le reprend.
+        let espacement = espacement_mesure(retires, premier)
+            .map_or(premier.espacement, |mesure| mesure / premier.echelle);
+        Some(Origine {
+            objet,
+            police,
+            etat: EtatTexte {
+                taille: premier.taille,
+                echelle: premier.echelle,
+                espacement,
+                espacement_mots: premier.espacement_mots,
+                elevation: premier.elevation,
+            },
+            matrice: premier.matrice,
+            fin,
+        })
+    }
+
+    /// Le nouveau texte écrit dans cette police, et la matrice de son début (repère de la page) :
+    /// au début de l'ancien texte, ou pour finir où il finissait (`droite`, un montant). `None`
+    /// s'il manque une lettre à la police.
+    fn placer(&self, texte: &str, droite: bool) -> Option<(Ecrit, Matrice)> {
+        let ecrit = self.police.ecrire(texte)?;
+        let [a, b, c, d, e, f] = self.matrice.0;
+        let (x, y) = if droite {
+            let largeur = ecrit.largeur(&self.etat);
+            (self.fin.0 - a * largeur, self.fin.1 - b * largeur)
+        } else {
+            (e, f)
+        };
+        Some((ecrit, Matrice([a, b, c, d, x, y])))
+    }
+}
+
+/// La police du document sous un mot à corriger, quand elle peut écrire : son nom, et les
+/// caractères qu'elle a (les espaces s'écrivent toujours).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PoliceDuMot {
+    pub nom: String,
+    pub lettres: String,
+}
+
+/// Ce que deviendra une correction, avant de l'enregistrer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ApercuCorrection {
+    /// La police du document sous le mot ; absente quand le nouveau texte ne peut s'écrire que
+    /// dans une police proche (texte d'un scan, police faite de dessins…).
+    pub police: Option<PoliceDuMot>,
+    /// Le nouveau texte dans la police du document, tel qu'il sera dessiné : un tracé SVG, en
+    /// points depuis le coin en haut à gauche de la zone corrigée. Absent quand il sera écrit dans
+    /// une police proche (une lettre manque à celle du document).
+    pub trace: Option<String>,
+}
+
+/// Ce que deviendra une correction du lecteur : écrite dans la police du document (et son
+/// tracé), ou dans une police proche. Le même chemin que l'enregistrement, sans rien changer.
+pub(crate) fn apercu_correction(
+    document: &Document,
+    correction: &Annotation,
+) -> Result<ApercuCorrection, Erreur> {
+    let Annotation::Correction {
+        page,
+        zone,
+        x,
+        fin,
+        ligne,
+        texte,
+        taille,
+        droite,
+        ..
+    } = correction
+    else {
+        return Err(Erreur::simple("Ce n'est pas une correction."));
+    };
+    let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
+    let &id = pages
+        .get(*page)
+        .ok_or_else(|| Erreur::simple(format!("La page {} n'existe pas dans ce PDF.", page + 1)))?;
+    let dictionnaire = document
+        .get_dictionary(id)
+        .map_err(|_| Erreur::simple("Une page n'a pas pu être lue."))?;
+    let cadre = Cadre::de_page(document, dictionnaire);
+    let (_, hauteur) = cadre.taille_vue();
+    let vers_page = cadre.depuis_vue();
+    let a_nettoyer = en_page(vers_page, hauteur, &bande(*x, *fin, *ligne, *taille));
+    let bords = (
+        vers_page.point(*x, hauteur - ligne),
+        vers_page.point(*fin, hauteur - ligne),
+    );
+    let origine = caviardage::caracteres_sous(document, id, &[a_nettoyer]).and_then(|retires| {
+        let sous: Vec<&Retire> = retires.iter().collect();
+        Origine::de(document, id, &sous, bords, texte)
+    });
+    let Some(origine) = origine else {
+        return Ok(ApercuCorrection {
+            police: None,
+            trace: None,
+        });
+    };
+    let trace = origine.placer(texte, *droite).map(|(ecrit, matrice)| {
+        let mut dessin = ecrit.contour(&origine.etat);
+        // Du repère du texte à la page, à la page affichée, puis vers le bas depuis la zone.
+        let vers_zone = matrice.puis(cadre.vers_vue()).puis(Matrice([
+            1.0,
+            0.0,
+            0.0,
+            -1.0,
+            -zone.x,
+            hauteur - zone.y,
+        ]));
+        dessin.apply_affine(hayro_font::kurbo::Affine::new(vers_zone.0));
+        police_origine::svg(&dessin)
+    });
+    Ok(ApercuCorrection {
+        police: Some(PoliceDuMot {
+            nom: origine.police.nom.clone(),
+            lettres: origine.police.lettres(),
+        }),
+        trace,
+    })
+}
+
+/// Retire ce qu'il faut sous les correcteurs et sous les mots corrigés, puis écrit les corrections :
+/// dans la police d'origine quand elle a toutes les lettres du nouveau texte, sinon dans une police
+/// standard proche. Le nettoyage réécrit le contenu de la page : il passe avant les autres
+/// annotations, qui restent ainsi par-dessus.
 fn corriger(document: &mut Document, annotations: &[Annotation]) -> Result<(), Erreur> {
     let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
     for (index, &page) in pages.iter().enumerate() {
@@ -1116,10 +1363,39 @@ fn corriger(document: &mut Document, annotations: &[Annotation]) -> Result<(), E
                 couvertures.push(*zone);
             }
         }
-        if caviardage::nettoyer_page(document, page, &bandes, &[], Nettoyage::Texte).is_none() {
-            couvrir_de_blanc(document, page, hauteur, &couvertures)?;
-        }
-        for correction in corrections {
+        let retires =
+            match caviardage::nettoyer_page(document, page, &bandes, &[], Nettoyage::Texte) {
+                Some(retires) => retires,
+                // Un mot ne se nettoie pas (texte d'un formulaire de la page…) : chaque correction à
+                // part, comme dans l'aperçu ; celles qui ne se nettoient pas sont couvertes de blanc.
+                None => {
+                    let mut retires = Vec::new();
+                    for (rang, bande) in bandes.iter().enumerate() {
+                        match caviardage::nettoyer_page(
+                            document,
+                            page,
+                            std::slice::from_ref(bande),
+                            &[],
+                            Nettoyage::Texte,
+                        ) {
+                            Some(trouves) => {
+                                retires.extend(trouves.into_iter().map(|retire| Retire {
+                                    zone: rang,
+                                    ..retire
+                                }))
+                            }
+                            None => couvrir_de_blanc(
+                                document,
+                                page,
+                                hauteur,
+                                std::slice::from_ref(&couvertures[rang]),
+                            )?,
+                        }
+                    }
+                    retires
+                }
+            };
+        for (rang, correction) in corrections.into_iter().enumerate() {
             if let Annotation::Correction {
                 x,
                 fin,
@@ -1137,6 +1413,35 @@ fn corriger(document: &mut Document, annotations: &[Annotation]) -> Result<(), E
                 if texte.trim().is_empty() {
                     continue;
                 }
+                let [r, v, b] = couleur.map(|c| f64::from(c) / 255.0);
+                // Dans la police d'origine, si elle a toutes les lettres du nouveau texte.
+                let sous: Vec<&Retire> = retires.iter().filter(|c| c.zone == rang).collect();
+                let bords = (
+                    vers_page.point(*x, hauteur - ligne),
+                    vers_page.point(*fin, hauteur - ligne),
+                );
+                let origine = Origine::de(document, page, &sous, bords, "")
+                    .and_then(|o| o.placer(texte, *droite).map(|place| (o, place)));
+                if let Some((origine, (ecrit, matrice))) = origine {
+                    let tm = matrice.puis(cadre.vers_vue());
+                    marques::surimprimer(
+                        document,
+                        page,
+                        &[("Font", "AutomatCorrection", origine.objet.clone())],
+                        |noms| {
+                            format!(
+                                "{r:.3} {v:.3} {b:.3} rg BT /{} {} Tf {}{} Tm {} TJ ET\n",
+                                noms[0],
+                                nombre(origine.etat.taille, 4),
+                                operateurs_etat(&origine.etat),
+                                operandes_matrice(tm),
+                                ecrit.operande()
+                            )
+                        },
+                    )?;
+                    continue;
+                }
+                // Sinon dans une police standard proche.
                 let famille = Famille::de(famille);
                 let taille = taille.clamp(2.0, 300.0);
                 let depart = if *droite {
@@ -1145,7 +1450,6 @@ fn corriger(document: &mut Document, annotations: &[Annotation]) -> Result<(), E
                     *x
                 };
                 let base = hauteur - ligne;
-                let [r, v, b] = couleur.map(|c| f64::from(c) / 255.0);
                 let police = Object::Dictionary(police::police_standard(famille, *gras, *italique));
                 marques::surimprimer(
                     document,
@@ -2131,5 +2435,398 @@ mod tests {
             // Les lettres, au milieu, aussi ; hors de la zone, rien.
             assert_eq!(pixel(&sortie, 0, (300, 95)), [255, 255, 255]);
         }
+    }
+
+    /// Un PDF d'une page dont le texte (`contenu`, en /F1) est écrit dans une police incorporée :
+    /// le programme d'Helvetica sous le nom « Essai », qui n'a que les lettres de `lettres` (les
+    /// autres sans largeur, comme une police incorporée en partie).
+    fn pdf_police_incorporee(contenu: &str, lettres: &str) -> Vec<u8> {
+        use lopdf::dictionary;
+        let mut document = Document::with_version("1.7");
+        let (donnees, _) = hayro_font::StandardFont::Helvetica.get_font_data();
+        let programme = document.add_object(Stream::new(
+            dictionary! { "Subtype" => "Type1C" },
+            (*donnees).as_ref().to_vec(),
+        ));
+        let descripteur = document.add_object(dictionary! {
+            "Type" => "FontDescriptor", "FontName" => "ABCDEF+Essai", "Flags" => 32,
+            "FontBBox" => vec![(-166).into(), (-225).into(), 1000.into(), 931.into()],
+            "ItalicAngle" => 0, "Ascent" => 718, "Descent" => -207, "CapHeight" => 718,
+            "StemV" => 88, "FontFile3" => programme,
+        });
+        let largeurs: Vec<Object> = (32u8..=255)
+            .map(|code| {
+                let presente = lettres.chars().any(|c| police::octet_winansi(c) == code);
+                let largeur = police::largeur_standard("Helvetica", code).unwrap_or(556.0);
+                Object::Real(if presente { largeur as f32 } else { 0.0 })
+            })
+            .collect();
+        let police = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "ABCDEF+Essai",
+            "FirstChar" => 32, "LastChar" => 255, "Widths" => largeurs,
+            "Encoding" => "WinAnsiEncoding", "FontDescriptor" => descripteur,
+        });
+        let flux = document.add_object(Stream::new(Dictionary::new(), contenu.as_bytes().to_vec()));
+        let page = document.add_object(dictionary! {
+            "Type" => "Page", "Contents" => flux,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => police } },
+        });
+        let arbre = document.add_object(dictionary! {
+            "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1,
+        });
+        document
+            .get_dictionary_mut(page)
+            .unwrap()
+            .set("Parent", arbre);
+        let catalogue = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => arbre });
+        document.trailer.set("Root", catalogue);
+        let mut octets = Vec::new();
+        document.save_to(&mut octets).unwrap();
+        octets
+    }
+
+    /// La police (/BaseFont) de chaque texte écrit dans le contenu de la page 1, dans l'ordre.
+    fn polices_ecrites(octets: &[u8]) -> Vec<String> {
+        let document = charger(octets, "essai.pdf").unwrap();
+        let page = document.get_pages()[&1];
+        let dictionnaire = document.get_dictionary(page).unwrap();
+        let ressources = crate::pdf::dictionnaire(&document, dictionnaire, b"Resources").unwrap();
+        let polices = crate::pdf::dictionnaire(&document, ressources, b"Font").unwrap();
+        let contenu = crate::pdf::contenu_page(&document, dictionnaire).unwrap();
+        let operations = lopdf::content::Content::decode(&contenu)
+            .unwrap()
+            .operations;
+        operations
+            .iter()
+            .filter(|o| o.operator == "Tf")
+            .map(|o| {
+                let nom = o.operands[0].as_name().unwrap();
+                let police = crate::geometrie::resoudre(&document, polices.get(nom).unwrap());
+                let base = police.as_dict().unwrap().get(b"BaseFont").unwrap();
+                String::from_utf8_lossy(base.as_name().unwrap()).into_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn garde_la_police_d_origine_quand_elle_a_les_lettres() {
+        let source = pdf_police_incorporee(
+            "BT /F1 12 Tf 72 700 Td (Total 1250 EUR) Tj ET",
+            "Total 0125EUR",
+        );
+        let (ancien, annotation) = correction(&source, "1250", "2105", false);
+        let document = charger(&source, "essai.pdf").unwrap();
+        let apercu = apercu_correction(&document, &annotation).unwrap();
+        let police = apercu.police.expect("la police du document se lit");
+        assert_eq!(police.nom, "Essai");
+        assert!(police.lettres.contains('5') && !police.lettres.contains('9'));
+        assert!(apercu.trace.is_some_and(|t| t.starts_with('M')));
+        let sortie = annote(&source, &[annotation]);
+        // Le nouveau texte désigne la police d'origine (le même objet), pas Helvetica.
+        assert_eq!(
+            polices_ecrites(&sortie),
+            vec!["ABCDEF+Essai".to_string(), "ABCDEF+Essai".to_string()]
+        );
+        let mots = texte::mots(Arc::new(sortie), "essai.pdf", 0).unwrap();
+        let nouveau = mots
+            .iter()
+            .find(|m| m.texte == "2105")
+            .expect("le nouveau mot");
+        assert!((nouveau.x - ancien.x).abs() < 0.01 && (nouveau.y - ancien.y).abs() < 0.01);
+        assert_eq!(nouveau.famille, ancien.famille);
+        assert!(
+            (nouveau.longueur - ancien.longueur).abs() < 0.01,
+            "mêmes chiffres, même largeur"
+        );
+    }
+
+    #[test]
+    fn passe_a_une_police_proche_s_il_manque_une_lettre() {
+        let source =
+            pdf_police_incorporee("BT /F1 12 Tf 72 700 Td (Total 1250) Tj ET", "Total 0125");
+        let (_, annotation) = correction(&source, "1250", "1290", false);
+        let document = charger(&source, "essai.pdf").unwrap();
+        let apercu = apercu_correction(&document, &annotation).unwrap();
+        assert_eq!(apercu.police.map(|p| p.nom), Some("Essai".to_string()));
+        assert_eq!(apercu.trace, None, "pas de 9 dans la police du document");
+        let sortie = annote(&source, &[annotation]);
+        assert_eq!(
+            polices_ecrites(&sortie),
+            vec!["ABCDEF+Essai".to_string(), "Helvetica".to_string()]
+        );
+        let mots: Vec<String> = texte::mots(Arc::new(sortie), "essai.pdf", 0)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.texte)
+            .collect();
+        assert_eq!(mots, vec!["Total", "1290"]);
+    }
+
+    #[test]
+    fn aligne_un_montant_a_droite_dans_la_police_d_origine() {
+        let source =
+            pdf_police_incorporee("BT /F1 12 Tf 400 700 Td (1 250,00) Tj ET", "0123456789 ,");
+        let mots = texte::mots(Arc::new(source.clone()), "essai.pdf", 0).unwrap();
+        let (milliers, unites) = (&mots[0], &mots[1]);
+        let bord = unites.x + unites.longueur;
+        let annotation = Annotation::Correction {
+            page: 0,
+            zone: Zone {
+                x: milliers.x,
+                y: milliers.y,
+                largeur: bord - milliers.x,
+                hauteur: milliers.taille,
+            },
+            x: milliers.x,
+            fin: bord,
+            ligne: milliers.y + 0.8 * milliers.taille,
+            texte: "12 250,00".into(),
+            taille: milliers.taille,
+            famille: milliers.famille.clone(),
+            gras: false,
+            italique: false,
+            couleur: [0, 0, 0],
+            droite: true,
+        };
+        let sortie = annote(&source, &[annotation]);
+        assert_eq!(polices_ecrites(&sortie).last().unwrap(), "ABCDEF+Essai");
+        let apres = texte::mots(Arc::new(sortie), "essai.pdf", 0).unwrap();
+        let textes: Vec<&str> = apres.iter().map(|m| m.texte.as_str()).collect();
+        assert_eq!(textes, vec!["12", "250,00"]);
+        let dernier = apres.last().unwrap();
+        assert!(
+            (dernier.x + dernier.longueur - bord).abs() < 0.01,
+            "même bord droit"
+        );
+    }
+
+    #[test]
+    fn garde_l_espace_d_avant_qui_deborde_sur_le_mot() {
+        // Texte justifié serré : l'espace après « aux » déborde d'un point sur « ajustements ».
+        let source = pdf_police_incorporee(
+            "BT /F1 9 Tf 72 700 Td [(aux ) 120 (ajustements)] TJ ET",
+            "auxjstemn ",
+        );
+        let (ancien, annotation) = correction(&source, "ajustements", "ajustement", false);
+        let sortie = annote(&source, &[annotation]);
+        let mots = texte::mots(Arc::new(sortie.clone()), "essai.pdf", 0).unwrap();
+        let textes: Vec<&str> = mots.iter().map(|m| m.texte.as_str()).collect();
+        assert_eq!(
+            textes,
+            vec!["aux", "ajustement"],
+            "l'espace dessinée sépare encore les mots"
+        );
+        assert!((mots[1].x - ancien.x).abs() < 0.01);
+        assert!(
+            texte::textes(Arc::new(sortie), "essai.pdf").unwrap()[0].contains("aux ajustement")
+        );
+    }
+
+    #[test]
+    fn reprend_l_espacement_des_lettres_d_origine() {
+        // Lettres espacées d'un point (Tc), puis posées une à une avec un décalage (TJ).
+        for contenu in [
+            "BT /F1 10 Tf 1 Tc 72 700 Td (Durand) Tj ET",
+            "BT /F1 10 Tf 72 700 Td [(D) -100 (u) -100 (r) -100 (a) -100 (n) -100 (d)] TJ ET",
+        ] {
+            let source = pdf_police_incorporee(contenu, "DurandMti");
+            let (ancien, annotation) = correction(&source, "Durand", "Martin", false);
+            let sortie = annote(&source, &[annotation]);
+            let mots = texte::mots(Arc::new(sortie), "essai.pdf", 0).unwrap();
+            let nouveau = mots.iter().find(|m| m.texte == "Martin").expect(contenu);
+            // « Martin » sans espacement ferait 30,57 points : avec, cinq points de plus.
+            let naturel = police::largeur("Martin", false, 10.0);
+            assert!(
+                (nouveau.longueur - naturel - 5.0).abs() < 0.01,
+                "{contenu} : {} au lieu de {}",
+                nouveau.longueur,
+                naturel + 5.0
+            );
+            assert!((nouveau.x - ancien.x).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn l_apercu_trace_le_mot_la_ou_il_sera_dessine() {
+        let source = pdf_police_incorporee("BT /F1 30 Tf 100 600 Td (Total) Tj ET", "Total");
+        let (ancien, annotation) = correction(&source, "Total", "lotTa", false);
+        let document = charger(&source, "essai.pdf").unwrap();
+        let trace = apercu_correction(&document, &annotation)
+            .unwrap()
+            .trace
+            .unwrap();
+        // La boîte du tracé, en points depuis le coin de la zone.
+        let nombres: Vec<f64> = trace
+            .split(|c: char| c.is_ascii_alphabetic() || c == ' ')
+            .filter(|n| !n.is_empty())
+            .map(|n| n.parse().unwrap())
+            .collect();
+        let (xs, ys): (Vec<f64>, Vec<f64>) = nombres.chunks(2).map(|p| (p[0], p[1])).unzip();
+        let boite_trace = [
+            xs.iter().cloned().fold(f64::MAX, f64::min),
+            ys.iter().cloned().fold(f64::MAX, f64::min),
+            xs.iter().cloned().fold(f64::MIN, f64::max),
+            ys.iter().cloned().fold(f64::MIN, f64::max),
+        ];
+        // La boîte de l'encre du mot écrit, à 4 pixels par point.
+        let sortie = annote(&source, &[annotation]);
+        let (largeur, hauteur, pixels) =
+            rendu::pixels_page(Arc::new(sortie), "essai.pdf", 0, 288).unwrap();
+        let mut boite = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for y in 0..hauteur {
+            for x in 0..largeur {
+                let i = ((y * largeur + x) * 3) as usize;
+                if pixels[i] < 128 {
+                    let (px, py) = (f64::from(x) / 4.0 - ancien.x, f64::from(y) / 4.0 - ancien.y);
+                    boite = [
+                        boite[0].min(px),
+                        boite[1].min(py),
+                        boite[2].max(px + 0.25),
+                        boite[3].max(py + 0.25),
+                    ];
+                }
+            }
+        }
+        for (trace, encre) in boite_trace.iter().zip(boite) {
+            assert!(
+                (trace - encre).abs() < 0.6,
+                "tracé {boite_trace:?}, encre {boite:?}"
+            );
+        }
+    }
+
+    /// Mots de la page 1 d'un PDF que l'on peut corriger : horizontaux, de deux lettres au moins.
+    fn mots_a_corriger(octets: &[u8], nom: &str) -> Vec<texte::Mot> {
+        texte::mots(Arc::new(octets.to_vec()), nom, 0)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|m| m.sens == 0 && m.texte.chars().filter(|c| c.is_alphanumeric()).count() >= 2)
+            .collect()
+    }
+
+    /// La correction du mot `mot` en `texte`, comme l'interface la construit.
+    fn correction_de(mot: &texte::Mot, texte: &str) -> Annotation {
+        Annotation::Correction {
+            page: 0,
+            zone: Zone {
+                x: mot.x,
+                y: mot.y,
+                largeur: mot.longueur,
+                hauteur: mot.taille,
+            },
+            x: mot.x,
+            fin: mot.x + mot.longueur,
+            ligne: mot.y + 0.8 * mot.taille,
+            texte: texte.into(),
+            taille: mot.taille,
+            famille: mot.famille.clone(),
+            gras: mot.gras,
+            italique: mot.italique,
+            couleur: mot.couleur,
+            droite: false,
+        }
+    }
+
+    /// Sur de vrais PDF (dossier `AUTOMAT_CORRECTION_CORPUS`) : des mots de la première page,
+    /// réécrits avec leurs propres lettres dans l'ordre inverse, gardent leur police, leur place et
+    /// leur taille ; avec une lettre que leur police n'a pas, ils passent à une police proche.
+    #[test]
+    #[ignore = "corpus de PDF réels, à lancer à la main"]
+    fn corpus() {
+        let dossier =
+            std::env::var("AUTOMAT_CORRECTION_CORPUS").expect("AUTOMAT_CORRECTION_CORPUS");
+        let mut fichiers: Vec<_> = std::fs::read_dir(&dossier)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")))
+            .collect();
+        fichiers.sort();
+        let (mut gardes, mut proches, mut erreurs) = (0, 0, 0);
+        for chemin in fichiers {
+            let nom = chemin.file_name().unwrap().to_string_lossy().into_owned();
+            let octets = std::fs::read(&chemin).unwrap();
+            let Ok(document) = charger(&octets, &nom) else {
+                println!("{nom} : illisible");
+                continue;
+            };
+            let mots = mots_a_corriger(&octets, &nom);
+            let choisis: Vec<&texte::Mot> = mots
+                .iter()
+                .step_by((mots.len() / 6).max(1))
+                .take(6)
+                .collect();
+            let mut corrections = Vec::new();
+            let mut attendus = Vec::new();
+            let mut lignes = Vec::new();
+            for mot in &choisis {
+                let inverse: String = mot.texte.chars().rev().collect();
+                let correction = correction_de(mot, &inverse);
+                let debut = std::time::Instant::now();
+                let apercu = apercu_correction(&document, &correction).unwrap();
+                let duree = debut.elapsed().as_millis();
+                let absente = apercu_correction(&document, &correction_de(mot, "Ŵẞ")).unwrap();
+                assert!(
+                    absente.trace.is_none(),
+                    "{nom} : « Ŵẞ » ne s'écrit pas dans la police du document"
+                );
+                match (&apercu.police, &apercu.trace) {
+                    (Some(police), Some(_)) => {
+                        gardes += 1;
+                        lignes.push(format!(
+                            "  « {} » → « {inverse} » : {} ({duree} ms)",
+                            mot.texte, police.nom
+                        ));
+                        attendus.push(((*mot).clone(), inverse));
+                    }
+                    (Some(police), None) => {
+                        proches += 1;
+                        let manquantes: String = inverse
+                            .chars()
+                            .filter(|c| !c.is_whitespace() && !police.lettres.contains(*c))
+                            .collect();
+                        lignes.push(format!(
+                            "  « {} » : {} n'a pas « {manquantes} » ({duree} ms)",
+                            mot.texte, police.nom
+                        ));
+                    }
+                    (None, _) => {
+                        proches += 1;
+                        lignes.push(format!(
+                            "  « {} » : pas de police du document ({}) ({duree} ms)",
+                            mot.texte, mot.famille
+                        ));
+                    }
+                }
+                corrections.push(correction);
+            }
+            let sortie = annote(&octets, &corrections);
+            let apres = texte::mots(Arc::new(sortie), &nom, 0).unwrap();
+            for (ancien, nouveau) in &attendus {
+                let trouve = apres.iter().find(|m| {
+                    &m.texte == nouveau
+                        && (m.x - ancien.x).abs() < 1.0
+                        && (m.y - ancien.y).abs() < 1.0
+                });
+                match trouve {
+                    Some(m)
+                        if m.famille == ancien.famille
+                            && (m.taille - ancien.taille).abs() < 0.2 => {}
+                    autre => {
+                        erreurs += 1;
+                        lignes.push(format!(
+                            "  ERREUR « {nouveau} » : relu {:?}",
+                            autre.map(|m| (&m.texte, m.x, m.y, &m.famille, m.taille))
+                        ));
+                    }
+                }
+            }
+            println!("{nom} : {} mots", choisis.len());
+            for ligne in lignes {
+                println!("{ligne}");
+            }
+        }
+        println!("police gardée : {gardes}, police proche : {proches}, erreurs : {erreurs}");
+        assert_eq!(erreurs, 0);
     }
 }

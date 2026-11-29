@@ -296,6 +296,16 @@ pub async fn annoter_pdf(
     .await
 }
 
+/// Ce que deviendra une correction du lecteur : écrite dans la police du document (son tracé),
+/// ou dans une police proche.
+#[tauri::command]
+pub async fn apercu_correction(
+    chemin: String,
+    correction: Annotation,
+) -> Result<crate::annotations::ApercuCorrection, Erreur> {
+    en_arriere_plan(move || operations::apercu_correction(&chemin, &correction)).await
+}
+
 /// Contenu brut d'une image, pour l'afficher telle quelle.
 #[tauri::command]
 pub async fn lire_image(chemin: String) -> Result<Response, Erreur> {

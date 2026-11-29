@@ -281,6 +281,8 @@ struct Etat {
     echelle: f64,
     interligne: f64,
     elevation: f64,
+    /// Mode de rendu du texte (Tr) : 3 et 7 le rendent invisible.
+    rendu: i64,
 }
 
 impl Default for Etat {
@@ -294,7 +296,38 @@ impl Default for Etat {
             echelle: 1.0,
             interligne: 0.0,
             elevation: 0.0,
+            rendu: 0,
         }
+    }
+}
+
+/// Un caractère retiré par le nettoyage, et de quoi écrire à sa place dans sa police : la
+/// correction d'un mot garde ainsi la police d'origine (`annotations::corriger`).
+#[derive(Debug, Clone)]
+pub(crate) struct Retire {
+    /// Rang de la zone qui l'a retiré : dans `zones`, puis dans `mots` (après les zones).
+    pub zone: usize,
+    /// Nom de sa police dans les ressources de la page, et son code dans cette police.
+    pub police: Vec<u8>,
+    pub octets: Vec<u8>,
+    /// Matrice du texte à son origine (Tm puis CTM), vers le repère de la page.
+    pub matrice: Matrice,
+    pub taille: f64,
+    /// Échelle horizontale (Tz, 1 pour 100 %), espacement des caractères (Tc) et des mots (Tw),
+    /// élévation (Ts), mode de rendu (Tr).
+    pub echelle: f64,
+    pub espacement: f64,
+    pub espacement_mots: f64,
+    pub elevation: f64,
+    pub rendu: i64,
+    /// Largeur de son glyphe dans le repère du texte (taille et échelle comprises, sans espacement).
+    pub largeur: f64,
+}
+
+impl Retire {
+    /// Texte invisible (couche de texte d'un scan) : il ne se réécrit pas dans sa police.
+    pub fn invisible(&self) -> bool {
+        matches!(self.rendu, 3 | 7)
     }
 }
 
@@ -307,16 +340,48 @@ enum Affichage {
     Impossible,
 }
 
+/// Les zones qui retirent un caractère, et où noter ceux qu'elles retirent.
+struct Retrait<'a> {
+    zones: &'a [Rect],
+    mots: &'a [Rect],
+    /// Correction d'un mot : une zone ne retire que les caractères qu'elle touche et dont le
+    /// milieu, le long de la ligne, est entre ses bords (pas une espace d'avant qui déborde).
+    au_milieu: bool,
+    retires: &'a mut Vec<Retire>,
+}
+
+/// Le milieu du glyphe (`largeur`, de `bas` à `haut`, dans le repère du texte placé par
+/// `matrice`) est-il entre les bords de la zone, le long de la ligne de base ?
+fn milieu_le_long(zone: &Rect, matrice: Matrice, largeur: f64, (bas, haut): (f64, f64)) -> bool {
+    let (ox, oy) = matrice.point(0.0, 0.0);
+    let (ux, uy) = matrice.point(1.0, 0.0);
+    let le_long = |(x, y): (f64, f64)| (x - ox) * (ux - ox) + (y - oy) * (uy - oy);
+    let milieu = le_long(matrice.point(largeur / 2.0, (bas + haut) / 2.0));
+    let bords = [
+        (zone[0], zone[1]),
+        (zone[2], zone[1]),
+        (zone[0], zone[3]),
+        (zone[2], zone[3]),
+    ]
+    .map(le_long);
+    let (debut, fin) = bords
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+    debut <= milieu && milieu <= fin
+}
+
 /// Parcourt un texte affiché, fait avancer la matrice de texte comme le lecteur, et retire les
-/// caractères dont la boîte touche une zone, ou dont le milieu est dans une zone de mot.
+/// caractères dont la boîte touche une zone (et, pour une correction, dont le milieu est entre
+/// ses bords), ou dont le milieu est dans une zone de mot.
+/// `nom_police` : le nom de la police dans les ressources, noté avec chaque caractère retiré.
 fn afficher(
     elements: &[Object],
-    police: &Police,
+    (police, nom_police): (&Police, &[u8]),
     etat: &Etat,
     tm: &mut Matrice,
-    zones: &[Rect],
-    mots: &[Rect],
+    retrait: &mut Retrait<'_>,
 ) -> Affichage {
+    let (zones, mots) = (retrait.zones, retrait.mots);
     let (taille, echelle) = (etat.taille, etat.echelle);
     let mut nouveaux = Vec::new();
     let mut morceau: Vec<u8> = Vec::new();
@@ -360,12 +425,36 @@ fn afficher(
                             (largeur_glyphe, haut),
                         ],
                     );
-                    if zones.iter().any(|zone| intersecte(zone, &cadre))
-                        || mots.iter().any(|mot| milieu_dans(mot, &cadre))
-                    {
+                    let matrice = tm.puis(etat.ctm);
+                    let zone = zones
+                        .iter()
+                        .position(|zone| {
+                            intersecte(zone, &cadre)
+                                && (!retrait.au_milieu
+                                    || milieu_le_long(zone, matrice, largeur_glyphe, (bas, haut)))
+                        })
+                        .or_else(|| {
+                            mots.iter()
+                                .position(|mot| milieu_dans(mot, &cadre))
+                                .map(|rang| zones.len() + rang)
+                        });
+                    if let Some(zone) = zone {
                         if largeur.is_none() || taille * echelle == 0.0 {
                             return Affichage::Impossible;
                         }
+                        retrait.retires.push(Retire {
+                            zone,
+                            police: nom_police.to_vec(),
+                            octets: octets_code.to_vec(),
+                            matrice,
+                            taille,
+                            echelle,
+                            espacement: etat.espacement,
+                            espacement_mots: etat.espacement_mots,
+                            elevation: etat.elevation,
+                            rendu: etat.rendu,
+                            largeur: largeur_glyphe,
+                        });
                         retire = true;
                         ranger(&mut nouveaux, &mut morceau);
                         decalage -= avance * 1000.0 / (taille * echelle);
@@ -399,32 +488,38 @@ fn afficher(
     Affichage::Remplace(nouveaux)
 }
 
-/// Nettoie une page : retire ce qui est sous les zones, puis les noircit (ou les blanchit, ou les
-/// laisse : voir `Nettoyage`). `None` si c'est impossible (la page n'a alors pas été modifiée).
-/// Les zones de `mots` sont posées sur des mots trouvés : elles ne retirent que les caractères dont
-/// le milieu est dedans ; pour le reste (dessins, images, annotations, noir), elles valent les autres.
-pub(crate) fn nettoyer_page(
-    document: &mut Document,
-    page: ObjectId,
+/// Ce que le parcours d'une page trouve sous les zones : son contenu sans ce qui y est retiré (les
+/// zones noires ou blanches n'y sont pas encore), les images à couvrir, les caractères retirés.
+struct Parcours {
+    operations: Vec<Operation>,
+    images: HashMap<Vec<u8>, Pixels>,
+    retires: Vec<Retire>,
+}
+
+/// Parcourt le contenu d'une page et retire, dans une copie de ses opérations, ce qui est sous les
+/// zones (voir `nettoyer_page`) ; le document ne change pas. `None` si c'est impossible.
+fn parcourir(
+    document: &Document,
+    page_dict: &Dictionary,
     zones: &[Rect],
     mots: &[Rect],
     nettoyage: Nettoyage,
-) -> Option<()> {
+) -> Option<Parcours> {
     let tout = nettoyage != Nettoyage::Texte;
     let toutes: Vec<Rect> = zones.iter().chain(mots).copied().collect();
-    let page_dict = document.get_dictionary(page).ok()?.clone();
-    let mut ressources = dictionnaire(document, &page_dict, b"Resources")
+    let ressources = dictionnaire(document, page_dict, b"Resources")
         .cloned()
         .unwrap_or_default();
     let polices_page = dictionnaire(document, &ressources, b"Font")
         .cloned()
         .unwrap_or_default();
-    let mut objets = dictionnaire(document, &ressources, b"XObject")
+    let objets = dictionnaire(document, &ressources, b"XObject")
         .cloned()
         .unwrap_or_default();
-    let operations = Content::decode(&contenu_page(document, &page_dict)?)
+    let operations = Content::decode(&contenu_page(document, page_dict)?)
         .ok()?
         .operations;
+    let mut retires = Vec::new();
     let mut polices: HashMap<Vec<u8>, Police> = HashMap::new();
     let mut pile: Vec<Etat> = Vec::new();
     let mut etat = Etat::default();
@@ -460,6 +555,7 @@ pub(crate) fn nettoyer_page(
             "Tz" => etat.echelle = n(0) / 100.0,
             "TL" => etat.interligne = n(0),
             "Ts" => etat.elevation = n(0),
+            "Tr" => etat.rendu = n(0) as i64,
             "Td" | "TD" => {
                 if operation.operator == "TD" {
                     etat.interligne = -n(1);
@@ -498,7 +594,19 @@ pub(crate) fn nettoyer_page(
                         .and_then(|p| resoudre(document, p).as_dict().ok())?;
                     polices.insert(nom.clone(), Police::de(document, dict));
                 }
-                match afficher(&elements, &polices[&nom], &etat, &mut tm, zones, mots) {
+                let mut retrait = Retrait {
+                    zones,
+                    mots,
+                    au_milieu: nettoyage == Nettoyage::Texte,
+                    retires: &mut retires,
+                };
+                match afficher(
+                    &elements,
+                    (&polices[&nom], &nom),
+                    &etat,
+                    &mut tm,
+                    &mut retrait,
+                ) {
                     Affichage::Inchange => sortie.push(operation),
                     Affichage::Remplace(nouveaux) => {
                         sortie.extend(prefixe);
@@ -611,9 +719,54 @@ pub(crate) fn nettoyer_page(
         }
         sortie.push(operation);
     }
-    // Contenu d'origine fermé (ses « q » en trop ne déplacent pas les zones noires), puis les zones.
+    // Contenu d'origine fermé (ses « q » en trop ne déplacent pas les zones noires).
     sortie.push(Operation::new("Q", Vec::new()));
-    let mut contenu = Content { operations: sortie }.encode().ok()?;
+    Some(Parcours {
+        operations: sortie,
+        images,
+        retires,
+    })
+}
+
+/// Les caractères qu'une correction retirerait sous ces zones (rectangles de la page), sans rien
+/// changer : l'aperçu d'une correction. `None` si la page ne peut pas être nettoyée ainsi.
+pub(crate) fn caracteres_sous(
+    document: &Document,
+    page: ObjectId,
+    zones: &[Rect],
+) -> Option<Vec<Retire>> {
+    let page_dict = document.get_dictionary(page).ok()?;
+    parcourir(document, page_dict, zones, &[], Nettoyage::Texte).map(|p| p.retires)
+}
+
+/// Nettoie une page : retire ce qui est sous les zones, puis les noircit (ou les blanchit, ou les
+/// laisse : voir `Nettoyage`). `None` si c'est impossible (la page n'a alors pas été modifiée) ;
+/// sinon, les caractères retirés.
+/// Les zones de `mots` sont posées sur des mots trouvés : elles ne retirent que les caractères dont
+/// le milieu est dedans ; pour le reste (dessins, images, annotations, noir), elles valent les autres.
+pub(crate) fn nettoyer_page(
+    document: &mut Document,
+    page: ObjectId,
+    zones: &[Rect],
+    mots: &[Rect],
+    nettoyage: Nettoyage,
+) -> Option<Vec<Retire>> {
+    let tout = nettoyage != Nettoyage::Texte;
+    let toutes: Vec<Rect> = zones.iter().chain(mots).copied().collect();
+    let page_dict = document.get_dictionary(page).ok()?.clone();
+    let Parcours {
+        operations,
+        images,
+        retires,
+    } = parcourir(document, &page_dict, zones, mots, nettoyage)?;
+    let mut ressources = dictionnaire(document, &page_dict, b"Resources")
+        .cloned()
+        .unwrap_or_default();
+    let mut objets = dictionnaire(document, &ressources, b"XObject")
+        .cloned()
+        .unwrap_or_default();
+    // Puis les zones, par-dessus.
+    let mut contenu = Content { operations }.encode().ok()?;
     let gris = match nettoyage {
         Nettoyage::Noir => Some(0),
         Nettoyage::Blanc => Some(1),
@@ -672,7 +825,7 @@ pub(crate) fn nettoyer_page(
     for trace in TRACES {
         page.remove(trace);
     }
-    Some(())
+    Some(retires)
 }
 
 /// Remplace une page par son image, zones noircies.

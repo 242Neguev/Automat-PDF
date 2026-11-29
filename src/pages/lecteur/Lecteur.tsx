@@ -1619,6 +1619,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                                 onEffacer={effacerAnnotations}
                                 repere={repere?.page === index ? repere.zone : null}
                                 signature={outil === "signature" ? signatureChoisie : null}
+                                fichier={chemin}
                               />
                             )
                           : undefined

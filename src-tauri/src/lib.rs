@@ -49,6 +49,7 @@ mod pdfa;
 mod pilotage;
 mod pixels;
 mod police;
+mod police_origine;
 mod powershell;
 mod rendu;
 mod securite;
@@ -251,6 +252,7 @@ pub fn run() {
             commandes::apercu_marques,
             commandes::apposer_image,
             commandes::annoter_pdf,
+            commandes::apercu_correction,
             commandes::caviarder_pdf,
             commandes::inventaire_informations,
             commandes::retirer_informations,

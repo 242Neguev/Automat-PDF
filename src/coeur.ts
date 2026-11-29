@@ -216,6 +216,25 @@ export const apposerImage = (chemin: string, image: string, placement: Placement
 export const annoterPdf = (chemin: string, annotations: ReturnType<typeof pourLeCoeur>, sortie: string, aplatir = false, retouches?: RetouchesPdf) =>
   invoke<void>("annoter_pdf", { chemin, annotations, sortie, aplatir, retouches });
 
+/** La police du document sous un mot à corriger : son nom (« Calibri »), et les caractères qu'elle a. */
+export interface PoliceDuMot {
+  nom: string;
+  lettres: string;
+}
+
+/** Ce que deviendra une correction du lecteur, avant d'enregistrer (annotations.rs). */
+export interface ApercuCorrection {
+  /** Absente : le nouveau texte ne s'écrira que dans une police proche (texte d'un scan…). */
+  police: PoliceDuMot | null;
+  /** Le nouveau texte dans la police du document, tel qu'il sera dessiné : un tracé SVG, en points
+   * depuis le coin en haut à gauche de la zone corrigée. Absent : il sera écrit dans une police proche. */
+  trace: string | null;
+}
+
+/** Ce que deviendra une correction : écrite dans la police du document (et son tracé), ou dans une police proche. */
+export const apercuCorrection = (chemin: string, correction: ReturnType<typeof pourLeCoeur>[number]) =>
+  invoke<ApercuCorrection>("apercu_correction", { chemin, correction });
+
 /** Zone à noircir, en fractions de la page affichée, depuis son coin en haut à gauche. */
 export interface Zone {
   x: number;

@@ -1,7 +1,7 @@
 // Éditeur de PDF : la barre d'annotation du lecteur, et sur chaque page la couche qui montre les
 // annotations et reçoit les gestes de l'outil choisi. Positions en points de la page affichée (comme
 // les mots), converties en pixels par l'échelle du lecteur.
-import { useEffect, useRef, useState, type PointerEvent as EvenementPointeur, type ReactNode, type SVGAttributes } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as EvenementPointeur, type ReactNode, type SVGAttributes } from "react";
 import { ActionIcon, Box, Button, Checkbox, ColorSwatch, Group, NumberInput, Popover, SegmentedControl, Select, Text, Textarea, Tooltip } from "@mantine/core";
 import {
   IconArrowBackUp,
@@ -34,6 +34,7 @@ import {
   dateDuJour,
   extraitSurligne,
   INTERLIGNE,
+  lettresAbsentes,
   motsDeLaLigne,
   nouvelId,
   policeCss,
@@ -57,7 +58,9 @@ import {
 } from "../../donnees/annotations";
 import { versLaPage, type Rotation } from "../../donnees/affichage";
 import { chemin, zoneSignature, type SignatureChoisie } from "../../donnees/signature";
+import type { ApercuCorrection } from "../../coeur";
 import { textes } from "../../textes";
+import { apercuDe, cleApercu } from "./textes";
 
 const t = textes.lecteur.annotation;
 
@@ -346,6 +349,55 @@ interface PropsCouche {
   repere?: Zone | null;
   /** La signature (ou les initiales) que l'outil Signature pose d'un clic. */
   signature?: SignatureChoisie | null;
+  /** Le PDF affiché : l'aperçu d'une correction (police du document, nouveau texte) lui est demandé. */
+  fichier?: string;
+}
+
+type Correction = Annotation & { sorte: "correction" };
+
+/** Ce que deviendra une correction (demandé au cœur une fois par texte), ou null en attendant. */
+function useApercu(fichier: string | undefined, correction: Correction | null): ApercuCorrection | null {
+  const cle = fichier && correction ? cleApercu(fichier, correction) : null;
+  const [lu, setLu] = useState<{ cle: string; apercu: ApercuCorrection } | null>(null);
+  // La clé dit tout de la correction : la demande ne se refait que si elle change.
+  useEffect(() => {
+    if (!cle || !fichier || !correction) return;
+    let actuel = true;
+    apercuDe(fichier, correction).then(
+      (apercu) => actuel && setLu({ cle, apercu }),
+      () => undefined,
+    );
+    return () => {
+      actuel = false;
+    };
+  }, [cle, fichier]);
+  return lu && lu.cle === cle ? lu.apercu : null;
+}
+
+/** Ce que l'on dit sous le texte d'une correction pendant qu'on l'écrit : la police où il sera écrit. */
+function indiceCorrection(apercu: ApercuCorrection | null, texte: string): { texte: string; attention: boolean } | null {
+  if (!apercu) return null;
+  if (!apercu.police) return { texte: t.policeProche, attention: false };
+  const absentes = lettresAbsentes(texte, apercu.police.lettres);
+  return absentes.length === 0 ? { texte: t.policeGardee(apercu.police.nom), attention: false } : { texte: t.lettresAbsentes(apercu.police.nom, absentes), attention: true };
+}
+
+/** Le nouveau texte d'une correction validée : dessiné tel que le cœur l'écrira dans la police du
+ * document, ou sinon (et en attendant l'aperçu) écrit dans une police d'affichage proche. */
+function TexteCorrige({ fichier, correction, echelle, style }: { fichier?: string; correction: Correction; echelle: number; style: CSSProperties }) {
+  const apercu = useApercu(fichier, correction);
+  if (apercu?.trace != null) {
+    return (
+      <svg className="texte-corrige-trace" role="img" aria-label={correction.texte} data-trace-correction>
+        <path d={apercu.trace} transform={`scale(${echelle})`} fill={`rgb(${correction.couleur.join(", ")})`} />
+      </svg>
+    );
+  }
+  return (
+    <span className="texte-corrige" style={style}>
+      {correction.texte}
+    </span>
+  );
 }
 
 /** Passage surligné, souligné ou barré : la même façon de choisir les mots. */
@@ -442,6 +494,10 @@ export function CoucheAnnotations(props: PropsCouche) {
   const valide = useRef<Annotation | null>(null);
   /** Outil Corriger : les mots sous le pointeur, entourés avant le clic. */
   const [survol, setSurvol] = useState<number[]>([]);
+  // La police du mot que l'on corrige : demandée une fois, à l'ouverture (son texte d'origine fait la
+  // clé) ; ses lettres disent, pendant la frappe, si le nouveau texte gardera la police du document.
+  const correctionEnCours = brouillon?.sorte === "correction" ? brouillon : null;
+  const policeEnCours = useApercu(props.fichier, correctionEnCours && { ...correctionEnCours, texte: correctionEnCours.ancien });
 
   // Hors du mode annotation, rien ne reste en cours.
   useEffect(() => {
@@ -815,8 +871,10 @@ export function CoucheAnnotations(props: PropsCouche) {
             onDoubleClick={() => actif && outil !== "gomme" && setBrouillon(annotation)}
             style={{ left: px(annotation.zone.x) - 1, top: px(annotation.zone.y) - 1, width: px(annotation.zone.largeur) + 2, height: px(annotation.zone.hauteur) + 2, pointerEvents: touchables ? "auto" : "none" }}
           >
-            <span
-              className="texte-corrige"
+            <TexteCorrige
+              fichier={props.fichier}
+              correction={annotation}
+              echelle={echelle}
               style={{
                 top: px(hautDeLigne(annotation.ligne, annotation.taille) - annotation.zone.y) + 1,
                 ...(annotation.droite ? { right: 1 } : { left: 1 }),
@@ -826,9 +884,7 @@ export function CoucheAnnotations(props: PropsCouche) {
                 fontStyle: annotation.italique ? "italic" : "normal",
                 color: rvb(annotation.couleur),
               }}
-            >
-              {annotation.texte}
-            </span>
+            />
           </div>
         );
       case "blanc":
@@ -930,7 +986,9 @@ export function CoucheAnnotations(props: PropsCouche) {
       {cadreBlanc && <div className="annotation-blanc" data-trace style={{ left: px(cadreBlanc.x), top: px(cadreBlanc.y), width: px(cadreBlanc.largeur), height: px(cadreBlanc.hauteur) }} />}
       {brouillon?.sorte === "correction" && (() => {
         const largeur = Math.max(px(brouillon.zone.largeur) + 48, 120);
+        const indice = indiceCorrection(policeEnCours, brouillon.texte);
         return (
+          <>
           <input
             autoFocus
             className="correction-en-ecriture"
@@ -958,6 +1016,20 @@ export function CoucheAnnotations(props: PropsCouche) {
             }}
             data-correction-en-ecriture
           />
+          {indice && (
+            <div
+              className="indice-correction"
+              data-attention={indice.attention || undefined}
+              style={{
+                ...(brouillon.droite ? { left: px(brouillon.fin) + 3, transform: "translateX(-100%)" } : { left: px(brouillon.x) - 3 }),
+                top: px(hautDeLigne(brouillon.ligne, brouillon.taille) + brouillon.taille) + 7,
+              }}
+              data-indice-correction
+            >
+              {indice.texte}
+            </div>
+          )}
+          </>
         );
       })()}
       {geste?.sorte === "surligner" &&

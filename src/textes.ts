@@ -386,6 +386,10 @@ export const textes = {
       annoterAide: "Surligner, souligner, barrer, ajouter une note, du texte, une forme, un tampon ou une image, puis enregistrer un nouveau PDF",
       terminer: "Terminer",
       pdfSigne: "Ce PDF est signé numériquement : corriger son texte change ce qui a été signé, et ses signatures le signaleront.",
+      /** Sous le texte d'une correction, pendant qu'on l'écrit : la police où il sera écrit. */
+      policeGardee: (nom: string) => `Police du document : ${nom}`,
+      lettresAbsentes: (nom: string, lettres: string[]) => `${nom} n'a pas ${lettres.map((l) => `« ${l} »`).join(", ")} : police proche`,
+      policeProche: "Police proche",
       outils: {
         selection: { titre: "Sélectionner", aide: "Cliquez sur une annotation pour la choisir, puis déplacez-la à la souris ou supprimez-la. Double-clic sur un texte : le modifier." },
         surligner: { titre: "Surligner", aide: "Glissez sur le texte à surligner, ou tracez un cadre autour d'un passage (page numérisée, tableau)." },
@@ -403,7 +407,7 @@ export const textes = {
         },
         corriger: {
           titre: "Corriger",
-          aide: "Cliquez sur un mot, ou glissez sur plusieurs mots d'une ligne, tapez le nouveau texte, puis Entrée : l'ancien est retiré du fichier et le nouveau écrit à sa place, à la même taille, dans une police proche. Un montant garde son bord droit.",
+          aide: "Cliquez sur un mot, ou glissez sur plusieurs mots d'une ligne, tapez le nouveau texte, puis Entrée : l'ancien est retiré du fichier et le nouveau écrit à sa place, à la même taille, dans la police du document quand elle a toutes ses lettres, sinon dans une police proche. Un montant garde son bord droit.",
         },
         correcteur: {
           titre: "Correcteur blanc",
