@@ -60,6 +60,46 @@ fn par_lot<T>(
     Ok((conversions, details))
 }
 
+/// Horodate chaque PDF (« … - horodaté.pdf ») ; `valider` : avec la validation à long terme de
+/// l'horodatage.
+pub fn horodater(
+    fichiers: &[String],
+    valider: bool,
+    dossier: &str,
+    avancement: Avancement,
+) -> Result<Conversions, Erreur> {
+    horodater_avec(
+        fichiers,
+        valider,
+        dossier,
+        avancement,
+        crate::ltv::Services::internet(),
+    )
+}
+
+fn horodater_avec(
+    fichiers: &[String],
+    valider: bool,
+    dossier: &str,
+    avancement: Avancement,
+    services: crate::ltv::Services<'_>,
+) -> Result<Conversions, Erreur> {
+    let maintenant = crate::signer::maintenant();
+    let (conversions, _) = par_lot(
+        "Horodater",
+        fichiers,
+        dossier,
+        " - horodaté",
+        avancement,
+        |nom, octets, cible| {
+            let horodate =
+                crate::ltv::horodater_octets(&octets, nom, valider, services, maintenant)?;
+            fichiers::enregistrer(cible, &horodate)
+        },
+    )?;
+    Ok(conversions)
+}
+
 /// Signe chaque PDF avec le même certificat, de la même façon (« … - signé.pdf », ou « … -
 /// certifié.pdf ») : à la même place, ou dans le champ de signature de même nom (des bulletins de
 /// paie, des attestations).
@@ -471,6 +511,71 @@ mod tests {
             ..options
         };
         assert!(proteger(&sources, &vide, &sortie.to_string_lossy(), &|_, _| {}).is_err());
+    }
+
+    #[test]
+    fn horodate_plusieurs_pdf_et_note_ceux_qui_echouent() {
+        use crate::essais::{CleEssai, Identite, jeton_horodatage};
+        use crate::signatures::{Sorte, signatures};
+        let sortie = dossier("lot-horodater");
+        let racine = Identite::autorite(CleEssai::p256("racine horodatage lot"), "Racine d'essai");
+        let autorite = Identite::emise_par(
+            &racine,
+            CleEssai::p256("horodatage lot"),
+            "Horodatage d'essai",
+            None,
+            9,
+        );
+        let horodater =
+            |morceaux: &[&[u8]]| Ok(jeton_horodatage(&autorite, morceaux, 1_796_000_000));
+        let telecharger = |_: &str, _: Option<&[u8]>| -> Result<Vec<u8>, String> {
+            Err("pas d'Internet dans cet essai".into())
+        };
+        let services = crate::ltv::Services {
+            telecharger: &telecharger,
+            horodater: &horodater,
+        };
+        let sources = [
+            fichier_temporaire("lot-horodater", "Devis.pdf", &pdf_herite(1, "Devis")),
+            fichier_temporaire("lot-horodater", "abime.pdf", b"pas un PDF"),
+            fichier_temporaire("lot-horodater", "Plan.pdf", &pdf_herite(2, "Plan")),
+        ];
+        let lot = horodater_avec(
+            &sources,
+            false,
+            &sortie.to_string_lossy(),
+            &|_, _| {},
+            services,
+        )
+        .unwrap();
+        assert_eq!(
+            noms(&lot.crees),
+            ["Devis - horodaté.pdf", "Plan - horodaté.pdf"]
+        );
+        assert_eq!(lot.echecs.len(), 1);
+        for chemin in &lot.crees {
+            let lues = signatures(&std::fs::read(chemin).unwrap(), "lu.pdf");
+            assert_eq!(lues.len(), 1);
+            assert_eq!(lues[0].sorte, Sorte::Horodatage);
+            assert!(lues[0].entiere);
+        }
+        // Avec la validation à long terme, l'autorité d'essai (sa racine introuvable, sans adresse)
+        // ne peut pas être validée : chaque PDF le dit, rien n'est écrit pour lui.
+        let valides = dossier("lot-horodater-valides");
+        let lot = horodater_avec(
+            &sources[..1],
+            true,
+            &valides.to_string_lossy(),
+            &|_, _| {},
+            services,
+        )
+        .unwrap();
+        assert!(lot.crees.is_empty());
+        assert!(
+            lot.echecs[0].message.contains("validation à long terme"),
+            "{:?}",
+            lot.echecs
+        );
     }
 
     #[test]

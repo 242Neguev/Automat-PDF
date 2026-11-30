@@ -104,6 +104,12 @@ describe("recherche d'une tâche", () => {
     expect(trouver("insérer une signature")).toEqual(["signature"]);
   });
 
+  it("mène à l'horodatage d'un PDF", () => {
+    for (const recherche of ["horodater un pdf", "horodater", "prouver la date d'un document", "date certaine", "horodatage rfc 3161"]) {
+      expect(trouver(recherche)?.[0], recherche).toBe("horodater");
+    }
+  });
+
   it("mène à la signature avec un certificat", () => {
     for (const recherche of ["signer avec un certificat", "signature numérique", "signature électronique", "certificat p12", "signer numériquement des bulletins", "certifier un pdf", "signer avec ma carte à puce", "validation à long terme", "signature ltv"]) {
       expect(trouver(recherche)?.[0], recherche).toBe("certificat");

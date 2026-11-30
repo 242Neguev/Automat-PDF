@@ -367,7 +367,7 @@ export const textes = {
         },
         ajouterValidation: "Ajouter la validation à long terme…",
         ajouterValidationAide:
-          "Demande par Internet, aux autorités des certificats, la preuve qu'ils ne sont pas révoqués, et l'enregistre dans une copie du PDF : ses signatures resteront vérifiables après l'expiration des certificats.",
+          "Demande par Internet, aux autorités des certificats, la preuve qu'ils ne sont pas révoqués, l'enregistre dans une copie du PDF et horodate le document pour la protéger : ses signatures resteront vérifiables après l'expiration des certificats.",
         validationAjoutee: "Validation à long terme ajoutée",
         validationOuverte: (nom: string) => `« ${nom} » s'ouvre dans le lecteur. L'original n'est pas modifié.`,
         validationManques: (manques: string) => `Une partie n'a pas pu être obtenue : ${manques}.`,
@@ -694,7 +694,15 @@ export const textes = {
       sousTitre:
         "Signer numériquement un PDF, ou tout un lot, avec un certificat : une signature visible ou non, que vérifient Acrobat et les autres lecteurs de PDF, horodatée si vous le voulez.",
       motsCles:
-        "certificat certificats numérique numériquement électronique pades cades p12 pfx eidas parapheur horodatage horodater lot bulletins carte cartes puce token clé usb trousseau magasin certifier certification docmdp ltv ocsp crl révocation, certifier un pdf, carte à puce, clé de signature, validation à long terme, signature numérique, signature électronique, signer numériquement",
+        "certificat certificats numérique numériquement électronique pades cades p12 pfx eidas parapheur horodatage lot bulletins carte cartes puce token clé usb trousseau magasin certifier certification docmdp ltv ocsp crl révocation, certifier un pdf, carte à puce, clé de signature, validation à long terme, signature numérique, signature électronique, signer numériquement",
+    },
+    horodater: {
+      titre: "Horodater un PDF",
+      description: "Prouver sa date, sans certificat",
+      sousTitre:
+        "Faire attester par une autorité d'horodatage qu'un PDF, ou tout un lot, existait tel quel à cette date : une preuve que vérifient Acrobat et les autres lecteurs de PDF, sans certificat à vous.",
+      motsCles:
+        "horodater horodatage horodaté date certaine preuve antériorité existence dépôt timestamp rfc 3161 tsa digicert lot, prouver la date d'un document, prouver qu'un document existait, date certaine",
     },
     motDePasse: {
       titre: "Mot de passe",
@@ -1221,7 +1229,7 @@ export const textes = {
     horodatageLtv: "Demandé par la validation à long terme.",
     ltv: "Validation à long terme (LTV)",
     ltvAide:
-      "Joint au PDF la chaîne du certificat et la preuve qu'il n'était pas révoqué, demandées par Internet à son autorité (seul le numéro du certificat lui est envoyé) : la signature restera vérifiable des années après, même son certificat expiré. Elle demande l'horodatage.",
+      "Joint au PDF la chaîne du certificat et la preuve qu'il n'était pas révoqué, demandées par Internet à son autorité (seul le numéro du certificat lui est envoyé), puis horodate le document pour les protéger : la signature restera vérifiable des années après, même son certificat expiré. Elle demande l'horodatage.",
     ltvImpossible: "Ce certificat ne dit pas où vérifier s'il est révoqué : pas de validation à long terme avec lui.",
     certifier: "Certifier le document",
     certifierAide:
@@ -1249,7 +1257,8 @@ export const textes = {
     signe: "PDF signé",
     signeDetail: "Ouvrez-le : votre lecteur de PDF montre la signature et la vérifie.",
     signeHorodate: "Signé et horodaté. Ouvrez-le : votre lecteur de PDF montre la signature et la vérifie.",
-    signeLtv: "Signé, horodaté et validé à long terme. Ouvrez-le : votre lecteur de PDF montre la signature, qui restera vérifiable après l'expiration du certificat.",
+    signeLtv:
+      "Signé, horodaté et validé à long terme, puis archivé par un horodatage du document. Ouvrez-le : votre lecteur de PDF montre la signature, qui restera vérifiable après l'expiration du certificat.",
     lot: (n: number) => `${n} PDF signé${n > 1 ? "s" : ""}`,
     lotCertifie: (n: number) => `${n} PDF certifié${n > 1 ? "s" : ""}`,
     raisons: {
@@ -1259,6 +1268,21 @@ export const textes = {
       pasEncore: "Ce certificat n'est pas encore valable.",
       champ: "Choisissez le champ de signature.",
     },
+  },
+  /** Horodater un PDF (1.1.0) : un jeton d'horodatage de tout le fichier, sans certificat. */
+  horodater: {
+    choisir: "Choisir le PDF…",
+    autre: "Choisir un autre PDF…",
+    explication:
+      "Une autorité d'horodatage (DigiCert) atteste que le PDF existait, tel quel, à cette date : seule une empreinte du fichier lui est envoyée, jamais le document. Le PDF n'est pas signé en votre nom ; toute modification ultérieure se verra.",
+    valider: "Validation à long terme (LTV)",
+    validerAide: "Joint aussi la chaîne de l'autorité et la preuve qu'elle n'était pas révoquée : l'horodatage restera vérifiable des années après.",
+    horodater: "Horodater…",
+    lot: (n: number) => `Horodater les ${n} PDF…`,
+    cree: "PDF horodaté",
+    creeDetail: "Ouvrez-le : votre lecteur de PDF montre l'horodatage, sa date, et que le document n'a pas changé depuis.",
+    lotCree: (n: number) => `${n} PDF horodaté${n > 1 ? "s" : ""}`,
+    nom: (base: string) => `${base} - horodaté.pdf`,
   },
   signature: {
     choisirPdf: "Choisir le PDF…",

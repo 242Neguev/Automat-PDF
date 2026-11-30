@@ -13,7 +13,10 @@
 //! - **L'horodatage**, facultatif, est demandé par Internet à une autorité (RFC 3161) : seule
 //!   l'empreinte de la signature lui est envoyée.
 //! - **La validation à long terme** (1.1.0), facultative, avec l'horodatage : les preuves que les
-//!   certificats n'étaient pas révoqués s'ajoutent au PDF signé (PAdES B-LT, `ltv.rs`).
+//!   certificats n'étaient pas révoqués s'ajoutent au PDF signé (PAdES B-LT, `ltv.rs`), puis un
+//!   horodatage du document qui les protège (B-LTA).
+//! - **L'horodatage du document** (1.1.0) : un champ invisible dont la valeur est le jeton
+//!   d'horodatage de tout le fichier (/DocTimeStamp, ETSI.RFC3161), sans certificat à soi.
 
 use std::time::Duration;
 
@@ -55,6 +58,12 @@ const PLACE_DE_BASE: usize = 4096;
 const PLACE_HORODATAGE: usize = 12_288;
 /// Ce qui horodate une signature : la valeur de la signature en entrée, le jeton d'horodatage (DER) en sortie.
 type Horodateur<'a> = &'a dyn Fn(&[u8]) -> Result<Vec<u8>, Erreur>;
+/// Ce qui horodate un document : les morceaux signés (tout le fichier, hors de la place du jeton)
+/// en entrée, le jeton d'horodatage (DER) en sortie.
+pub(crate) type HorodateurDocument<'a> = &'a dyn Fn(&[&[u8]]) -> Result<Vec<u8>, Erreur>;
+/// Place réservée à l'horodatage d'un document, en octets : le jeton et les certificats de
+/// l'autorité.
+const PLACE_DOCUMENT: usize = 16_384;
 /// Points d'une signature manuscrite dessinés au plus (un dessin piégé reste léger).
 const POINTS_MAX: usize = 20_000;
 
@@ -474,6 +483,12 @@ impl Signataire {
 /// Le jeton d'horodatage (RFC 3161) de `donnees`, demandé à l'autorité `adresse` : seule leur
 /// empreinte SHA-256 lui est envoyée. Le jeton reçu est vérifié avant d'être gardé.
 pub(crate) fn horodater(adresse: &str, donnees: &[u8]) -> Result<Vec<u8>, Erreur> {
+    horodater_morceaux(adresse, &[donnees])
+}
+
+/// Le jeton d'horodatage de `morceaux`, mis bout à bout (le fichier d'un document, hors de la
+/// place du jeton) ; comme `horodater`.
+pub(crate) fn horodater_morceaux(adresse: &str, morceaux: &[&[u8]]) -> Result<Vec<u8>, Erreur> {
     let echec = |detail: String| {
         Erreur::simple(format!(
             "L'horodatage n'a pas pu être obtenu ({detail}). Vérifiez la connexion à Internet, ou \
@@ -483,9 +498,13 @@ pub(crate) fn horodater(adresse: &str, donnees: &[u8]) -> Result<Vec<u8>, Erreur
     let mut numero = [0u8; 8];
     getrandom::fill(&mut numero).map_err(|e| echec(e.to_string()))?;
     numero[0] &= 0x7f;
+    let mut calcul = Sha256::new();
+    for morceau in morceaux {
+        calcul.update(morceau);
+    }
     let demande = der::sequence(&[
         &der::petit(1),
-        &der::sequence(&[&der::sha256(), &der::octets(&sha256(donnees))]),
+        &der::sequence(&[&der::sha256(), &der::octets(&calcul.finalize())]),
         &der::entier(&numero),
         &der::booleen(true),
     ]);
@@ -519,7 +538,7 @@ pub(crate) fn horodater(adresse: &str, donnees: &[u8]) -> Result<Vec<u8>, Erreur
         .next()
         .map(|t| t.brut.to_vec())
         .ok_or_else(|| echec("jeton absent".into()))?;
-    match cms::horodatage(&jeton, &[donnees]).verdict {
+    match cms::horodatage(&jeton, morceaux).verdict {
         cms::Verdict::Valide => Ok(jeton),
         _ => Err(echec("jeton qui ne correspond pas".into())),
     }
@@ -800,27 +819,7 @@ pub(crate) fn signer_pdf(
                     },
                 ),
             };
-            let noms = formulaires::creer_champs(
-                &mut document,
-                &[NouveauChamp {
-                    page,
-                    zone,
-                    genre: SorteNouvelle::Signature,
-                    nom: "Signature".into(),
-                    multiligne: false,
-                    obligatoire: false,
-                    taille: 0.0,
-                    alignement: 0,
-                    longueur_max: None,
-                    peigne: false,
-                    options: Vec::new(),
-                    saisie_libre: false,
-                    valeur: String::new(),
-                    bordure: false,
-                }],
-            )?;
-            formulaires::champ_de_signature_vide(&document, &noms[0])
-                .ok_or_else(|| Erreur::simple("Le champ de la signature n'a pas pu être créé."))?
+            nouveau_champ(&mut document, page, zone, "Signature")?
         }
     };
     let signataire_nom = signataire.nom();
@@ -922,11 +921,56 @@ pub(crate) fn signer_pdf(
             widget.set("AP", dictionary! { "N" => Object::Reference(id) });
         }
     }
+    remplir_le_champ(&mut document, champ, id_signature);
+    let mut ecrit = pdf::ecrire_a_la_suite(octets, &base, document)?;
+    remplir_la_place(&mut ecrit, octets.len(), place, |morceaux| {
+        let mut calcul = Sha256::new();
+        for morceau in morceaux {
+            calcul.update(morceau);
+        }
+        signataire.cms(&calcul.finalize(), horodater)
+    })?;
+    Ok(ecrit)
+}
+
+/// Un nouveau champ de signature, à cette place de cette page (invisible si la zone est vide) :
+/// le champ et son widget.
+fn nouveau_champ(
+    document: &mut Document,
+    page: usize,
+    zone: Zone,
+    nom: &str,
+) -> Result<(ObjectId, ObjectId), Erreur> {
+    let noms = formulaires::creer_champs(
+        document,
+        &[NouveauChamp {
+            page,
+            zone,
+            genre: SorteNouvelle::Signature,
+            nom: nom.into(),
+            multiligne: false,
+            obligatoire: false,
+            taille: 0.0,
+            alignement: 0,
+            longueur_max: None,
+            peigne: false,
+            options: Vec::new(),
+            saisie_libre: false,
+            valeur: String::new(),
+            bordure: false,
+        }],
+    )?;
+    formulaires::champ_de_signature_vide(document, &noms[0])
+        .ok_or_else(|| Erreur::simple("Le champ de la signature n'a pas pu être créé."))
+}
+
+/// Le champ reçoit sa signature (`valeur`) ; le formulaire dit qu'il a des signatures, et qu'il
+/// ne s'écrit plus qu'à la suite.
+fn remplir_le_champ(document: &mut Document, champ: ObjectId, valeur: ObjectId) {
     if let Ok(champ) = document.get_dictionary_mut(champ) {
-        champ.set("V", Object::Reference(id_signature));
+        champ.set("V", Object::Reference(valeur));
         champ.remove(b"Lock");
     }
-    // Le formulaire signale qu'il a des signatures, et qu'il ne s'écrit plus qu'à la suite.
     let formulaire = document
         .catalog()
         .ok()
@@ -937,19 +981,57 @@ pub(crate) fn signer_pdf(
     {
         formulaire.set("SigFlags", 3);
     }
+}
+
+/// Horodate le document (PAdES, ETSI EN 319 142-1, 5.4.3) : un champ de signature invisible,
+/// « Horodatage », dont la valeur est le jeton d'horodatage (RFC 3161) de tout le fichier, hors
+/// de sa place ; ajouté à la suite, ce qui précède reste intact. Permis même après une
+/// certification qui n'autorise aucune modification (ISO 32000-2, 12.8.2.2.2).
+pub(crate) fn horodater_document(
+    octets: &[u8],
+    nom: &str,
+    horodater: HorodateurDocument<'_>,
+) -> Result<Vec<u8>, Erreur> {
+    let base = pdf::charger(octets, nom)?;
+    if base.trailer.has(b"Encrypt") || base.is_encrypted() {
+        return Err(Erreur::simple(format!(
+            "« {nom} » est chiffré (ses droits sont restreints) : retirez d'abord sa protection avec \
+             l'outil « Mot de passe », puis horodatez la copie."
+        )));
+    }
+    let mut document = base.clone();
+    if document.get_pages().is_empty() {
+        return Err(Erreur::simple(format!("« {nom} » n'a aucune page.")));
+    }
+    let vide = Zone {
+        x: 0.0,
+        y: 0.0,
+        largeur: 0.0,
+        hauteur: 0.0,
+    };
+    let (champ, _) = nouveau_champ(&mut document, 0, vide, "Horodatage")?;
+    let horodatage = document.add_object(dictionary! {
+        "Type" => "DocTimeStamp",
+        "Filter" => "Adobe.PPKLite",
+        "SubFilter" => "ETSI.RFC3161",
+        "ByteRange" => vec![0.into(), RESERVE.into(), RESERVE.into(), RESERVE.into()],
+        "Contents" => Object::String(vec![0; PLACE_DOCUMENT], StringFormat::Hexadecimal),
+        "Prop_Build" => dictionary! { "App" => dictionary! { "Name" => "Automat-PDF" } },
+    });
+    remplir_le_champ(&mut document, champ, horodatage);
     let mut ecrit = pdf::ecrire_a_la_suite(octets, &base, document)?;
-    remplir_la_signature(&mut ecrit, octets.len(), place, signataire, horodater)?;
+    remplir_la_place(&mut ecrit, octets.len(), PLACE_DOCUMENT, horodater)?;
     Ok(ecrit)
 }
 
-/// Les plages signées (/ByteRange), l'empreinte du fichier hors de la place de la signature, puis
-/// la signature écrite dans sa place (/Contents), dans la révision ajoutée à partir de `debut`.
-fn remplir_la_signature(
+/// Les plages signées (/ByteRange), puis la valeur faite par `valeur` des morceaux signés (le
+/// fichier hors de sa place : une signature CMS, un jeton d'horodatage), écrite dans sa place
+/// (/Contents), dans la révision ajoutée à partir de `debut`.
+fn remplir_la_place(
     octets: &mut [u8],
     debut: usize,
     place: usize,
-    signataire: &Signataire,
-    horodater: Option<Horodateur<'_>>,
+    valeur: impl FnOnce(&[&[u8]]) -> Result<Vec<u8>, Erreur>,
 ) -> Result<(), Erreur> {
     let introuvable =
         || Erreur::simple("La place de la signature n'a pas été trouvée dans le PDF écrit.");
@@ -971,11 +1053,7 @@ fn remplir_la_signature(
         octets.len() - fermeture
     );
     octets[position..position + plages_reservees.len()].copy_from_slice(plages.as_bytes());
-    let empreinte = Sha256::new()
-        .chain_update(&octets[..ouverture])
-        .chain_update(&octets[fermeture..])
-        .finalize();
-    let signature = signataire.cms(&empreinte, horodater)?;
+    let signature = valeur(&[&octets[..ouverture], &octets[fermeture..]])?;
     let hexa: String = signature.iter().map(|o| format!("{o:02X}")).collect();
     if hexa.len() > 2 * place {
         return Err(Erreur::simple(
@@ -1081,12 +1159,13 @@ pub(crate) fn signer_avec(
         options,
         maintenant(),
         horodater,
-        &crate::ltv::telecharger,
+        crate::ltv::Services::internet(),
     )
 }
 
-/// Signe (`signer_pdf`), puis ajoute la validation à long terme de la signature faite, si les
-/// options la demandent : ses preuves sont obtenues par `telecharger`.
+/// Signe (`signer_pdf`), puis, si les options la demandent, ajoute la validation à long terme de
+/// la signature faite et l'horodatage du document qui la protège (archivage, PAdES B-LTA) : par
+/// `services`.
 pub(crate) fn signer_et_valider(
     octets: &[u8],
     nom: &str,
@@ -1094,7 +1173,7 @@ pub(crate) fn signer_et_valider(
     options: &OptionsSignature,
     secondes: i64,
     horodater: Option<Horodateur<'_>>,
-    telecharger: crate::ltv::Telecharger<'_>,
+    services: crate::ltv::Services<'_>,
 ) -> Result<Vec<u8>, Erreur> {
     if options.ltv && horodater.is_none() {
         return Err(Erreur::simple(
@@ -1109,10 +1188,10 @@ pub(crate) fn signer_et_valider(
         &signe,
         nom,
         crate::ltv::Cible::Derniere,
-        telecharger,
+        services.telecharger,
         secondes,
     )?;
-    Ok(valide)
+    crate::ltv::horodater_et_valider(&valide, nom, services, secondes)
 }
 
 /// Signe le PDF `chemin` (tel qu'il est sur le disque) et l'enregistre dans `sortie`.
@@ -1134,7 +1213,9 @@ mod tests {
     use std::net::TcpListener;
 
     use super::*;
-    use crate::essais::{CleEssai, Identite, PdfSigne, cms_essai, pdf_herite, pdf_signe};
+    use crate::essais::{
+        CleEssai, Identite, PdfSigne, cms_essai, jeton_horodatage, pdf_herite, pdf_signe,
+    };
     use crate::signatures::{Integrite, Sorte, signatures};
 
     const MOT_DE_PASSE: &str = "Essai 2026";
@@ -1419,6 +1500,44 @@ mod tests {
             .err()
             .unwrap();
         assert!(erreur.message.contains("certifié"), "{}", erreur.message);
+    }
+
+    #[test]
+    fn horodate_le_document_meme_certifie_sans_modification() {
+        // Un PDF certifié sans aucune modification permise : l'horodatage du document y est
+        // permis (ISO 32000-2), et la certification n'en est pas rompue.
+        let autorite = Identite::autorite(CleEssai::p256("certification"), "Certification d'essai");
+        let horodateur = Identite::autorite(
+            CleEssai::p256("horodatage du document"),
+            "Horodatage d'essai",
+        );
+        let certifie = pdf_signe(&PdfSigne {
+            signataire: &autorite,
+            autres: Vec::new(),
+            sous_filtre: "ETSI.CAdES.detached",
+            date: DATE,
+            horodatage: None,
+            certification: Some(1),
+            horodatage_du_document: false,
+        });
+        let horodater = |morceaux: &[&[u8]]| Ok(jeton_horodatage(&horodateur, morceaux, DATE + 60));
+        let horodate = horodater_document(&certifie, "Certifié.pdf", &horodater).unwrap();
+        let lues = signatures(&horodate, "Certifié.pdf");
+        assert_eq!(lues.len(), 2);
+        assert_eq!(lues[0].sorte, Sorte::Certification);
+        assert_eq!(lues[0].integrite, Integrite::Intacte);
+        assert!(
+            lues[0].modifications.signatures
+                && !lues[0].modifications.pages
+                && !lues[0].modifications.autres
+        );
+        assert_eq!(lues[1].sorte, Sorte::Horodatage);
+        assert_eq!(lues[1].integrite, Integrite::Intacte);
+        assert!(lues[1].entiere);
+        assert_eq!(lues[1].date, Some(cms::iso(DATE + 60)));
+        // Un horodatage qui ne tient pas dans sa place est refusé, sans rien écrire de faux.
+        let trop = |_: &[&[u8]]| Ok(vec![0x30; PLACE_DOCUMENT + 1]);
+        assert!(horodater_document(&certifie, "Certifié.pdf", &trop).is_err());
     }
 
     #[test]

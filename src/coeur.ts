@@ -706,6 +706,8 @@ export interface Validation {
   listes: number;
   /** Ce qui n'a pas pu être obtenu. */
   manques: string[];
+  /** Le document a été horodaté ensuite, ce qui protège ces données (archivage). */
+  horodate: boolean;
 }
 
 /** Ajoute aux signatures du PDF leur validation à long terme, demandée par Internet (1.1.0) ; le PDF validé est enregistré dans `sortie`. */
@@ -778,6 +780,10 @@ export const signerAvecCertificat = (chemin: string, sortie: string, certificat:
 /** Signe chaque PDF avec le même certificat (« … - signé.pdf » dans `dossier`) ; avancement par « progression-conversion ». */
 export const signerLot = (fichiers: string[], certificat: CertificatChoisi, options: OptionsSignature, dossier: string) =>
   invoke<Conversions>("signer_lot", { fichiers, certificat, options, dossier });
+/** Horodate un PDF (1.1.0) : un jeton d'horodatage de tout le fichier, demandé par Internet ; `valider` : avec la validation à long terme de l'horodatage. */
+export const horodaterPdf = (chemin: string, sortie: string, valider: boolean) => invoke<void>("horodater_pdf", { chemin, sortie, valider });
+/** Traitement par lot : horodate chaque PDF dans `dossier`. */
+export const horodaterLot = (fichiers: string[], valider: boolean, dossier: string) => invoke<Conversions>("horodater_lot", { fichiers, valider, dossier });
 
 /** Garde la signature et les initiales sur cet ordinateur (JSON ; vide : les oublie). */
 export const garderSignatures = (contenu: string) => invoke<void>("enregistrer_signatures", { contenu });

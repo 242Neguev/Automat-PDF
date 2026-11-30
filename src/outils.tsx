@@ -5,6 +5,7 @@ import {
   IconArrowsExchange,
   IconArrowsMinimize,
   IconCertificate,
+  IconClockCheck,
   IconCrop,
   IconEyeOff,
   IconEyeglass,
@@ -56,6 +57,7 @@ import PdfEnImages from "./pages/images/PdfEnImages";
 import IntercalerPdf from "./pages/intercaler/IntercalerPdf";
 import MiseEnPage from "./pages/mise-en-page/MiseEnPage";
 import Compresser from "./pages/optimiser/Compresser";
+import Horodater from "./pages/securite/Horodater";
 import SignerCertificat from "./pages/securite/SignerCertificat";
 import OrganiserPdf from "./pages/organiser/OrganiserPdf";
 import RecadrerPages from "./pages/organiser/RecadrerPages";
@@ -136,6 +138,7 @@ export const GROUPES: Groupe[] = [
       { cle: "caviarder", icone: IconEyeOff, page: Caviarder, accepte: ["pdf"] },
       { cle: "informationsCachees", icone: IconSpyOff, page: InformationsCachees, accepte: ["pdf"] },
       { cle: "certificat", icone: IconCertificate, page: SignerCertificat, accepte: ["pdf"] },
+      { cle: "horodater", icone: IconClockCheck, page: Horodater, accepte: ["pdf"] },
     ],
   },
   { cle: "optimiser", teinte: "rose", icone: IconFeather, outils: [{ cle: "compresser", icone: IconArrowsMinimize, page: Compresser, accepte: ["pdf"] }] },

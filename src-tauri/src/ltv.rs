@@ -16,6 +16,11 @@
 //!
 //! Le lecteur juge ensuite, sans Internet, ce que ces données disent de chaque signature
 //! (`juger`).
+//!
+//! **L'archivage** (PAdES B-LTA) : un horodatage du document (`signer::horodater_document`)
+//! protège ensuite ces données, et reçoit à son tour les siennes ; un nouvel horodatage, avant
+//! l'expiration du certificat de l'autorité, prolongera la preuve. **Horodater un PDF** sans le
+//! signer prouve qu'il existait, tel quel, à cette date.
 
 use std::io::Read;
 use std::time::Duration;
@@ -50,6 +55,29 @@ const TOLERANCE: i64 = 3_600;
 /// Va chercher une donnée de validation : `demande`, une demande OCSP envoyée à l'adresse
 /// (POST) ; sans demande, un téléchargement (certificat d'une autorité, liste de révocation).
 pub(crate) type Telecharger<'a> = &'a dyn Fn(&str, Option<&[u8]>) -> Result<Vec<u8>, String>;
+
+/// Ce que la validation à long terme demande par Internet : les données de validation, et
+/// l'horodatage du document qui les protège.
+#[derive(Clone, Copy)]
+pub(crate) struct Services<'a> {
+    pub telecharger: Telecharger<'a>,
+    pub horodater: crate::signer::HorodateurDocument<'a>,
+}
+
+impl Services<'static> {
+    /// Par Internet : les autorités des certificats, et l'autorité d'horodatage (DigiCert).
+    pub fn internet() -> Self {
+        Self {
+            telecharger: &telecharger,
+            horodater: &horodater_par_internet,
+        }
+    }
+}
+
+/// Le jeton d'horodatage d'un document, demandé à l'autorité d'horodatage.
+fn horodater_par_internet(morceaux: &[&[u8]]) -> Result<Vec<u8>, Erreur> {
+    crate::signer::horodater_morceaux(crate::signer::AUTORITE_HORODATAGE, morceaux)
+}
 
 /// La façon d'aller chercher les données de validation : par Internet.
 pub(crate) fn telecharger(adresse: &str, demande: Option<&[u8]>) -> Result<Vec<u8>, String> {
@@ -632,8 +660,10 @@ fn date_lisible(secondes: i64) -> String {
 
 /// Une signature du PDF, telle que la validation à long terme la voit.
 struct SignatureVue {
-    /// Sa valeur /Contents, telle qu'écrite (avec ses zéros de remplissage) : sa clé dans /VRI.
-    contenu: Vec<u8>,
+    /// Sa clé dans /VRI : l'empreinte SHA-1 de sa valeur /Contents (telle qu'écrite, avec ses
+    /// zéros de remplissage ; le jeton seul pour un horodatage du document, comme iText), en
+    /// hexadécimal majuscule.
+    cle_vri: String,
     /// La fin de ce qu'elle signe : la plus loin est la dernière faite.
     fin: i64,
     /// Ses certificats de tête (le signataire, puis l'autorité d'horodatage), et ceux qu'elle
@@ -704,8 +734,14 @@ fn signatures_vues(document: &Document) -> Vec<SignatureVue> {
                 })
                 .unwrap_or(0);
             let (tetes, joints) = certificats_de_signature(&contenu, du_document);
+            let signe = if du_document {
+                cms::premier(&contenu).map_or(&contenu[..], |jeton| jeton.brut)
+            } else {
+                &contenu[..]
+            };
+            let cle_vri = sha1(signe).iter().map(|o| format!("{o:02X}")).collect();
             (!tetes.is_empty()).then_some(SignatureVue {
-                contenu,
+                cle_vri,
                 fin,
                 tetes,
                 joints,
@@ -832,6 +868,8 @@ pub struct Validation {
     pub listes: usize,
     /// Ce qui n'a pas pu être obtenu, pour l'utilisateur.
     pub manques: Vec<String>,
+    /// Le document a été horodaté ensuite, ce qui protège ces données (archivage).
+    pub horodate: bool,
 }
 
 /// Ajoute au PDF `octets` les données de validation à long terme de ses signatures (`cible`),
@@ -948,11 +986,7 @@ pub(crate) fn ajouter(
                 entree.set(cle, references);
             }
         }
-        let cle: String = sha1(&vue.contenu)
-            .iter()
-            .map(|o| format!("{o:02X}"))
-            .collect();
-        vri.set(cle.into_bytes(), Object::Dictionary(entree));
+        vri.set(vue.cle_vri.clone().into_bytes(), Object::Dictionary(entree));
     }
     let tous = |existants: &[(Vec<u8>, ObjectId)], nouveaux: &[(Vec<u8>, ObjectId)]| -> Object {
         Object::Array(
@@ -1036,19 +1070,86 @@ fn annoncer_esic(document: &mut Document, racine: ObjectId) -> Result<(), Erreur
     Ok(())
 }
 
-/// Ajoute la validation à long terme des signatures du PDF `chemin`, et l'enregistre dans
-/// `sortie`.
+/// Horodate le document, puis ajoute la validation à long terme de cet horodatage (la chaîne de
+/// l'autorité et ses preuves) : l'archivage, quand le PDF a déjà ses données de validation.
+pub(crate) fn horodater_et_valider(
+    octets: &[u8],
+    nom_du_pdf: &str,
+    services: Services<'_>,
+    maintenant: i64,
+) -> Result<Vec<u8>, Erreur> {
+    let horodate = crate::signer::horodater_document(octets, nom_du_pdf, services.horodater)?;
+    Ok(ajouter(
+        &horodate,
+        nom_du_pdf,
+        Cible::Derniere,
+        services.telecharger,
+        maintenant,
+    )?
+    .0)
+}
+
+/// La validation à long terme de toutes les signatures du PDF, puis l'horodatage du document qui
+/// la protège (archivage, PAdES B-LTA).
+pub(crate) fn valider_et_archiver(
+    octets: &[u8],
+    nom_du_pdf: &str,
+    services: Services<'_>,
+    maintenant: i64,
+) -> Result<(Vec<u8>, Validation), Erreur> {
+    let (valide, mut bilan) = ajouter(
+        octets,
+        nom_du_pdf,
+        Cible::Toutes,
+        services.telecharger,
+        maintenant,
+    )?;
+    let archive = horodater_et_valider(&valide, nom_du_pdf, services, maintenant)?;
+    bilan.horodate = true;
+    Ok((archive, bilan))
+}
+
+/// Ajoute la validation à long terme des signatures du PDF `chemin`, et l'horodatage du document
+/// qui la protège ; le PDF est enregistré dans `sortie`.
 pub fn ajouter_au_fichier(chemin: &str, sortie: &str) -> Result<Validation, Erreur> {
     let octets = fichiers::lire(chemin, Nature::Pdf)?;
-    let (valide, bilan) = ajouter(
+    let (archive, bilan) = valider_et_archiver(
         &octets,
         &crate::operations::nom_de(chemin),
-        Cible::Toutes,
-        &telecharger,
+        Services::internet(),
         crate::signer::maintenant(),
     )?;
-    fichiers::enregistrer(sortie, &valide)?;
+    fichiers::enregistrer(sortie, &archive)?;
     Ok(bilan)
+}
+
+/// Horodate un PDF, sans le signer : il existait, tel quel, à cette date ; `valider` : avec la
+/// validation à long terme de l'horodatage.
+pub(crate) fn horodater_octets(
+    octets: &[u8],
+    nom_du_pdf: &str,
+    valider: bool,
+    services: Services<'_>,
+    maintenant: i64,
+) -> Result<Vec<u8>, Erreur> {
+    if valider {
+        horodater_et_valider(octets, nom_du_pdf, services, maintenant)
+    } else {
+        crate::signer::horodater_document(octets, nom_du_pdf, services.horodater)
+    }
+}
+
+/// Horodate le PDF `chemin` (outil « Horodater un PDF ») et l'enregistre dans `sortie`.
+pub fn horodater_fichier(chemin: &str, sortie: &str, valider: bool) -> Result<(), Erreur> {
+    let octets = fichiers::lire(chemin, Nature::Pdf)?;
+    let horodate = horodater_octets(
+        &octets,
+        &crate::operations::nom_de(chemin),
+        valider,
+        Services::internet(),
+        crate::signer::maintenant(),
+    )?;
+    fichiers::enregistrer(sortie, &horodate)
 }
 
 // ------------------------------------------------------------------------------- Juger
@@ -1106,7 +1207,7 @@ mod tests {
         CleEssai, EtatOcsp, Identite, PdfSigne, ServeurBinaire, extensions, jeton_horodatage,
         liste_revocation, pdf_signe, reponse_ocsp, serveur_binaire, sha256,
     };
-    use crate::signatures::{Integrite, Modifications, signatures};
+    use crate::signatures::{Integrite, Modifications, Sorte, signatures};
 
     /// Le 1er décembre 2026, midi : le moment des essais.
     fn date() -> i64 {
@@ -1256,6 +1357,24 @@ mod tests {
         lu(&identite.certificat).unwrap()
     }
 
+    /// La valeur /Contents de chaque signature du PDF, telle qu'écrite, de la première faite à
+    /// la dernière.
+    fn signatures_brutes(octets: &[u8]) -> Vec<Vec<u8>> {
+        let document = pdf::charger(octets, "lu.pdf").unwrap();
+        let mut liste: Vec<(i64, Vec<u8>)> = crate::formulaires::champs_signes(&document)
+            .into_iter()
+            .map(|(_, valeur, _)| {
+                let dictionnaire = valeur.as_dict().unwrap();
+                let plages = dictionnaire.get(b"ByteRange").unwrap().as_array().unwrap();
+                let fin = plages[2].as_i64().unwrap() + plages[3].as_i64().unwrap();
+                let contenu = dictionnaire.get(b"Contents").unwrap().as_str().unwrap();
+                (fin, contenu.to_vec())
+            })
+            .collect();
+        liste.sort_by_key(|(fin, _)| *fin);
+        liste.into_iter().map(|(_, contenu)| contenu).collect()
+    }
+
     #[test]
     fn demande_l_etat_d_un_certificat_sans_rien_dire_d_autre() {
         let infra = infra();
@@ -1313,6 +1432,7 @@ mod tests {
                 ocsp: 2,
                 listes: 1,
                 manques: Vec::new(),
+                horodate: false,
             }
         );
         // Les demandes : la racine (téléchargée, la signature ne la joint pas), les preuves de
@@ -1365,11 +1485,20 @@ mod tests {
         assert_eq!(existant.ocsp.len(), 2);
         assert_eq!(existant.listes.len(), 1);
         let vue = &signatures_vues(&document)[0];
-        let cle: String = sha1(&vue.contenu)
-            .iter()
-            .map(|o| format!("{o:02X}"))
-            .collect();
-        let entree = existant.vri.get(cle.as_bytes()).unwrap().as_dict().unwrap();
+        let contenu = signatures_brutes(&valide)[0].clone();
+        assert_eq!(
+            vue.cle_vri,
+            sha1(&contenu)
+                .iter()
+                .map(|o| format!("{o:02X}"))
+                .collect::<String>()
+        );
+        let entree = existant
+            .vri
+            .get(vue.cle_vri.as_bytes())
+            .unwrap()
+            .as_dict()
+            .unwrap();
         assert_eq!(entree.get(b"Cert").unwrap().as_array().unwrap().len(), 5);
         assert_eq!(entree.get(b"OCSP").unwrap().as_array().unwrap().len(), 2);
         assert_eq!(entree.get(b"CRL").unwrap().as_array().unwrap().len(), 1);
@@ -1697,6 +1826,12 @@ mod tests {
             ..crate::signer::OptionsSignature::default()
         };
         let horodater = |valeur: &[u8]| Ok(jeton_horodatage(&infra.horodatage, &[valeur], date()));
+        let horodater_document =
+            |morceaux: &[&[u8]]| Ok(jeton_horodatage(&infra.horodatage, morceaux, date()));
+        let services = Services {
+            telecharger: &telecharger,
+            horodater: &horodater_document,
+        };
         let valide = crate::signer::signer_et_valider(
             &crate::essais::pdf_herite(1, "Contrat"),
             "Contrat.pdf",
@@ -1704,12 +1839,23 @@ mod tests {
             &options,
             date(),
             Some(&horodater),
-            &telecharger,
+            services,
         )
         .unwrap();
-        let lue = &signatures(&valide, "Contrat.pdf")[0];
-        assert_eq!(lue.integrite, Integrite::Intacte);
-        assert!(lue.validation.as_ref().is_some_and(|v| v.complete));
+        // La signature, puis l'horodatage du document qui protège ses données de validation :
+        // intacts, validés tous les deux.
+        let lues = signatures(&valide, "Contrat.pdf");
+        assert_eq!(
+            lues.iter().map(|s| s.sorte).collect::<Vec<_>>(),
+            [Sorte::Approbation, Sorte::Horodatage]
+        );
+        for lue in &lues {
+            assert_eq!(lue.integrite, Integrite::Intacte, "{lue:?}");
+            assert!(
+                lue.validation.as_ref().is_some_and(|v| v.complete),
+                "{lue:?}"
+            );
+        }
         // La validation à long terme demande l'horodatage.
         let erreur = crate::signer::signer_et_valider(
             &crate::essais::pdf_herite(1, "Contrat"),
@@ -1718,13 +1864,98 @@ mod tests {
             &options,
             date(),
             None,
-            &telecharger,
+            services,
         )
         .unwrap_err();
         assert!(
             erreur.message.contains("demande l'horodatage"),
             "{}",
             erreur.message
+        );
+    }
+
+    #[test]
+    fn archive_la_validation_par_un_horodatage_du_document() {
+        let infra = infra();
+        let horodater =
+            |morceaux: &[&[u8]]| Ok(jeton_horodatage(&infra.horodatage, morceaux, date()));
+        let services = Services {
+            telecharger: &telecharger,
+            horodater: &horodater,
+        };
+        let (archive, bilan) =
+            valider_et_archiver(&infra.contrat(), "Contrat.pdf", services, date()).unwrap();
+        assert!(bilan.horodate);
+        assert_eq!((bilan.completes, bilan.ocsp, bilan.listes), (1, 2, 1));
+        // L'horodatage du document vient de la même autorité : ses preuves étaient déjà là,
+        // rien n'a été redemandé.
+        assert_eq!(infra.requetes().len(), 5);
+        let lues = signatures(&archive, "Contrat.pdf");
+        assert_eq!(lues.len(), 2);
+        let (signature, horodatage) = (&lues[0], &lues[1]);
+        assert_eq!(horodatage.sorte, Sorte::Horodatage);
+        assert_eq!(horodatage.signataire.as_deref(), Some("Horodatage d'essai"));
+        for lue in [signature, horodatage] {
+            assert_eq!(lue.integrite, Integrite::Intacte, "{lue:?}");
+            assert_eq!(
+                lue.modifications,
+                Modifications {
+                    signatures: true,
+                    ..Modifications::default()
+                },
+                "{lue:?}"
+            );
+            assert!(
+                lue.validation.as_ref().is_some_and(|v| v.complete),
+                "{lue:?}"
+            );
+        }
+        // /VRI : une entrée par signature ; celle de l'horodatage, à l'empreinte de son jeton
+        // seul (sans les zéros de remplissage).
+        let document = pdf::charger(&archive, "Contrat.pdf").unwrap();
+        let existant = lire_existant(&document);
+        let brutes = signatures_brutes(&archive);
+        let jeton = cms::premier(&brutes[1]).unwrap().brut;
+        assert!(jeton.len() < brutes[1].len());
+        let cle: String = sha1(jeton).iter().map(|o| format!("{o:02X}")).collect();
+        assert!(existant.vri.get(cle.as_bytes()).is_ok());
+        assert_eq!(existant.vri.len(), 2);
+    }
+
+    #[test]
+    fn horodate_un_pdf_sans_le_signer() {
+        let infra = infra();
+        let horodater =
+            |morceaux: &[&[u8]]| Ok(jeton_horodatage(&infra.horodatage, morceaux, date()));
+        let services = Services {
+            telecharger: &telecharger,
+            horodater: &horodater,
+        };
+        let lettre = crate::essais::pdf_herite(2, "Lettre");
+        // Seul : l'horodatage, qui porte sur tout le fichier.
+        let horodate = horodater_octets(&lettre, "Lettre.pdf", false, services, date()).unwrap();
+        let lues = signatures(&horodate, "Lettre.pdf");
+        assert_eq!(lues.len(), 1);
+        assert_eq!(lues[0].sorte, Sorte::Horodatage);
+        assert_eq!(lues[0].integrite, Integrite::Intacte);
+        assert!(lues[0].entiere);
+        assert!(lues[0].date_horodatee);
+        assert_eq!(lues[0].date, Some(cms::iso(date())));
+        assert_eq!(lues[0].validation, None);
+        assert!(infra.requetes().is_empty());
+        // Validé à long terme : la chaîne de l'autorité et sa preuve s'ajoutent.
+        let valide = horodater_octets(&lettre, "Lettre.pdf", true, services, date()).unwrap();
+        let lue = &signatures(&valide, "Lettre.pdf")[0];
+        assert_eq!(lue.integrite, Integrite::Intacte);
+        assert!(
+            lue.validation.as_ref().is_some_and(|v| v.complete),
+            "{lue:?}"
+        );
+        let mut requetes = infra.requetes();
+        requetes.sort();
+        assert_eq!(
+            requetes,
+            ["GET /racine-horodatage.cer", "POST /ocsp/horodatage"]
         );
     }
 
@@ -1767,5 +1998,28 @@ mod tests {
         assert!(couverture.manques.is_empty(), "{:?}", couverture.manques);
         assert!(couverture.certificats.len() >= 2);
         assert!(!couverture.ocsp.is_empty() || !couverture.listes.is_empty());
+        // Un PDF horodaté pour de vrai par DigiCert, avec la validation à long terme : relu,
+        // l'horodatage est intact et ses preuves sont complètes.
+        let horodate = horodater_octets(
+            &crate::essais::pdf_herite(1, "Lettre"),
+            "Lettre.pdf",
+            true,
+            Services::internet(),
+            crate::signer::maintenant(),
+        )
+        .unwrap();
+        let lue = &crate::signatures::signatures(&horodate, "Lettre.pdf")[0];
+        println!(
+            "horodatage du document : {:?}, {:?}, {:?}, {} octets",
+            lue.signataire,
+            lue.date,
+            lue.validation,
+            horodate.len()
+        );
+        assert_eq!(lue.integrite, crate::signatures::Integrite::Intacte);
+        assert!(lue.validation.as_ref().is_some_and(|v| v.complete));
+        if let Ok(dossier) = std::env::var("SORTIE_HORODATAGE") {
+            std::fs::write(format!("{dossier}/horodate-digicert.pdf"), &horodate).unwrap();
+        }
     }
 }

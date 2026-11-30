@@ -629,6 +629,29 @@ pub async fn ajouter_validation(
     en_arriere_plan(move || crate::ltv::ajouter_au_fichier(&chemin, &sortie)).await
 }
 
+/// Horodate le PDF `chemin` (1.1.0) : son jeton d'horodatage, demandé par Internet, prouve
+/// qu'il existait tel quel à cette date ; `valider` : avec la validation à long terme.
+#[tauri::command]
+pub async fn horodater_pdf(chemin: String, sortie: String, valider: bool) -> Result<(), Erreur> {
+    en_arriere_plan(move || crate::ltv::horodater_fichier(&chemin, &sortie, valider)).await
+}
+
+/// Traitement par lot : horodate chaque PDF, dans `dossier`.
+#[tauri::command]
+pub async fn horodater_lot<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    valider: bool,
+    dossier: String,
+) -> Result<crate::office::Conversions, Erreur> {
+    en_arriere_plan(move || {
+        crate::lot::horodater(&fichiers, valider, &dossier, &|fait, total| {
+            let _ = app.emit("progression-conversion", (fait, total));
+        })
+    })
+    .await
+}
+
 /// Traitement par lot : signe chaque PDF avec le même certificat, dans `dossier`.
 #[tauri::command]
 pub async fn signer_lot<R: tauri::Runtime>(

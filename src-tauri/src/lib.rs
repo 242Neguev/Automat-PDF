@@ -302,6 +302,8 @@ pub fn run() {
             commandes::certificats_systeme,
             commandes::signer_avec_certificat,
             commandes::ajouter_validation,
+            commandes::horodater_pdf,
+            commandes::horodater_lot,
             commandes::signer_lot,
             commandes::deverrouiller_lot,
             commandes::marquer_lot,
