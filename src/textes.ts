@@ -698,6 +698,14 @@ export const textes = {
       motsCles:
         "comparer comparaison différence différences changement changements changé changée versions version ancienne nouvelle avant après voir relire relecture vérifier révision devis avenant ajouté supprimé déplacé deux",
     },
+    rechercher: {
+      titre: "Rechercher dans des PDF",
+      description: "Un mot dans tout un dossier",
+      sousTitre:
+        "Retrouver un mot, un nom ou un numéro dans tous les PDF d'un dossier, sous-dossiers compris : les passages trouvés, PDF par PDF ; un clic ouvre le PDF à cet endroit.",
+      motsCles:
+        "rechercher recherche chercher trouver retrouver mot mots nom numéro référence expression dossier dossiers répertoire sous-dossiers plusieurs tous fichiers documents passage passages",
+    },
   },
   pdf: {
     filtre: "Documents PDF",
@@ -1252,6 +1260,39 @@ export const textes = {
       suppression: (texte: string) => `Supprimé : « ${texte} »`,
       deplacement: (page: number) => `Déplacé : ce texte était à la page ${page} de l'ancienne version.`,
     },
+  },
+  rechercherDossier: {
+    inviteDossier: "Le dossier où chercher",
+    detailDossier: "Ses PDF sont lus sur cet ordinateur, sans Internet ; ses sous-dossiers aussi, si vous le voulez.",
+    choisirDossier: "Choisir le dossier…",
+    autreDossier: "Choisir un autre dossier…",
+    fichiersChoisis: (n: number) => `${n} PDF choisi${n > 1 ? "s" : ""}`,
+    sousDossiers: "Chercher aussi dans les sous-dossiers",
+    placeholder: "Un mot, un nom, un numéro…",
+    aide: "Sans tenir compte des majuscules ni des accents ; une expression peut passer à la ligne.",
+    entiers: "Mots entiers seulement",
+    entiersAide: "« Paul » ne trouve alors pas « Paulette ».",
+    chercher: "Rechercher",
+    liste: "Liste des PDF…",
+    lecture: (lus: number, total: number) => `Lecture : ${lus} PDF sur ${total}…`,
+    arreter: "Arrêter",
+    resultat: (requete: string, passages: number, pdf: number) =>
+      passages === 0 ? `« ${requete} » : aucun passage` : `« ${requete} » : ${passages} passage${passages > 1 ? "s" : ""} dans ${pdf} PDF`,
+    dans: (lus: number, dossier: string | null) => `${lus} PDF lu${lus > 1 ? "s" : ""}${dossier ? `, dans « ${dossier} »` : ""}.`,
+    arretee: (lus: number, total: number) => `Recherche arrêtée : ${lus} PDF lu${lus > 1 ? "s" : ""} sur ${total}.`,
+    aucunPdf: "Aucun PDF dans ce dossier.",
+    passages: (n: number) => `${n} passage${n > 1 ? "s" : ""}`,
+    page: (n: number) => `p. ${n}`,
+    ouvrir: "Ouvrir",
+    ouvrirAide: "Ouvrir dans le lecteur, au premier passage",
+    voirAutres: (n: number) => (n > 1 ? `Voir les ${n} autres passages` : "Voir l'autre passage"),
+    enPlus: (n: number) => `Et ${n} autre${n > 1 ? "s" : ""} passage${n > 1 ? "s" : ""}, à voir dans le lecteur.`,
+    sansTexte: (n: number) =>
+      n > 1 ? `${n} PDF numérisés n'ont pas de texte : rien n'y a été cherché.` : "Un PDF numérisé n'a pas de texte : rien n'y a été cherché.",
+    sansTexteAide: "« Reconnaître le texte » leur en donne un ; ils pourront alors être cherchés.",
+    reconnaitre: "Reconnaître leur texte…",
+    illisibles: (n: number) => (n > 1 ? `${n} PDF n'ont pas pu être lus (protégés par un mot de passe, ou abîmés) :` : "Un PDF n'a pas pu être lu (protégé par un mot de passe, ou abîmé) :"),
+    trop: (n: number) => `Plus de ${n.toLocaleString("fr-FR")} PDF dans ce dossier : seuls les premiers ont été lus.`,
   },
   motDePasse: {
     modes: { proteger: "Protéger", retirer: "Retirer le mot de passe" },

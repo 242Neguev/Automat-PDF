@@ -114,7 +114,7 @@ import { formaterTaille } from "../../donnees/tailles";
 import { GROUPE_DE, type DefinitionOutil } from "../../outils";
 import { textes } from "../../textes";
 import { varsTeinte } from "../../theme";
-import { confierPage } from "../commun/reception";
+import { confierPage, type DemandeLecture } from "../commun/reception";
 import Vignette from "../commun/Vignette";
 import { imagePage, relire } from "../commun/vignettes";
 import { signalerErreur } from "../commun/signalerErreur";
@@ -218,9 +218,11 @@ interface Props {
   ouverts: string[];
   onOnglet: (chemin: string) => void;
   onFermer: (chemin: string) => void;
+  /** Un outil fait ouvrir ce PDF à un passage trouvé : la recherche est faite, l'occurrence montrée. */
+  demande?: (DemandeLecture & { numero: number }) | null;
 }
 
-export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouverts, onOnglet, onFermer }: Props) {
+export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouverts, onOnglet, onFermer, demande }: Props) {
   const [formats, setFormats] = useState<FormatPage[] | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   /** Le PDF demande son mot de passe d'ouverture ; puis il a été ouvert avec (déchiffré en mémoire). */
@@ -277,6 +279,10 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   const [recherche, setRecherche] = useState("");
   const [resultats, setResultats] = useState<Occurrence[] | null>(null);
   const [actuel, setActuel] = useState(0);
+  /** L'occurrence à montrer quand la recherche demandée par un outil aura ses résultats. */
+  const occurrenceVoulue = useRef<{ page: number; rang: number } | null>(null);
+  /** La dernière demande d'un outil déjà suivie. */
+  const demandeSuivie = useRef(0);
   /** Éditeur : le mode annotation, l'outil et ses réglages, et les annotations de chaque document ouvert. */
   const [annoter, setAnnoter] = useState(false);
   const [outil, setOutil] = useState<OutilAnnotation>("surligner");
@@ -595,8 +601,13 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
           if (!valable) return;
           const trouvees = occurrences(textesPages, recherche);
           setResultats(trouvees);
-          setActuel(0);
-          if (trouvees.length > 0) montrerResultat(trouvees[0]);
+          // Demandée par un outil : l'occurrence voulue (sinon la première de sa page, ou d'après).
+          const voulue = occurrenceVoulue.current;
+          occurrenceVoulue.current = null;
+          const exacte = voulue ? trouvees.findIndex((o) => o.page === voulue.page && o.rang === voulue.rang) : 0;
+          const rang = exacte >= 0 ? exacte : Math.max(0, trouvees.findIndex((o) => o.page >= voulue!.page));
+          setActuel(rang);
+          if (trouvees.length > 0) montrerResultat(trouvees[rang]);
         },
         () => valable && setResultats([]),
       );
@@ -607,6 +618,26 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
     };
     // montrerResultat ne lit que des références et la recherche en cours.
   }, [recherche, chemin]);
+
+  // Un outil (Rechercher dans des PDF) demande ce PDF à un passage : la recherche est faite, puis
+  // l'occurrence montrée, une fois le document lu.
+  useEffect(() => {
+    if (!demande || demande.numero === demandeSuivie.current || demande.chemin !== chemin || !formats) return;
+    demandeSuivie.current = demande.numero;
+    const voulue = { page: demande.page, rang: demande.rang };
+    if (recherche === demande.recherche && resultats) {
+      // La même recherche, déjà faite : on va à l'occurrence.
+      const rang = resultats.findIndex((o) => o.page === voulue.page && o.rang === voulue.rang);
+      if (rang >= 0) {
+        setActuel(rang);
+        montrerResultat(resultats[rang]);
+      } else allerA(voulue.page);
+    } else {
+      occurrenceVoulue.current = voulue;
+      setRecherche(demande.recherche);
+    }
+    // La recherche en cours et ses résultats sont lus au moment de la demande.
+  }, [demande, chemin, formats]);
 
   /** Fait défiler jusqu'à une occurrence : sa page, puis le mot trouvé, au tiers de la zone. */
   function montrerResultat(occurrence: Occurrence) {

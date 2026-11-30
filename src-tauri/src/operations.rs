@@ -757,6 +757,25 @@ pub fn comparer_pdf(
     crate::comparaison::comparer(octets_avant, &nom_avant, octets_apres, &nom_apres, options)
 }
 
+/// Les PDF d'un dossier, sous-dossiers compris si demandé (outil « Rechercher dans des PDF »).
+pub fn lister_pdf_dossier(
+    dossier: &str,
+    sous_dossiers: bool,
+) -> Result<crate::recherche_dossier::ListePdf, Erreur> {
+    crate::recherche_dossier::lister(dossier, sous_dossiers)
+}
+
+/// Les passages d'un PDF où se trouve `requete`, cherchée comme dans le lecteur ; le texte du
+/// fichier lui-même (pas celui reconnu en mémoire dans le lecteur), gardé pour les recherches
+/// suivantes.
+pub fn chercher_dans_pdf(
+    chemin: &str,
+    requete: &str,
+    entiers: bool,
+) -> Result<crate::recherche_dossier::TrouvesPdf, Erreur> {
+    crate::recherche_dossier::chercher(chemin, requete, entiers)
+}
+
 /// Le fichier d'une personne : ses pages (comptées à partir de 0), et son mot de passe s'il faut
 /// le protéger.
 #[derive(Debug, Clone, Deserialize)]

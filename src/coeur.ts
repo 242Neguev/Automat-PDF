@@ -810,6 +810,41 @@ export interface OptionsComparaison {
   ignorerEntetes: boolean;
 }
 
+/** Les PDF d'un dossier (outil « Rechercher dans des PDF »), rangés par chemin ; `enPlus` : il y en avait davantage. */
+export interface ListePdf {
+  fichiers: string[];
+  enPlus: boolean;
+}
+
+/**
+ * Un passage trouvé : sa page (à partir de 0), le rang de l'occurrence dans la page (comme le lecteur
+ * les compte), et le texte autour ; `debutCoupe`, `finCoupee` : le contexte continue au-delà.
+ */
+export interface PassageTrouve {
+  page: number;
+  rang: number;
+  avant: string;
+  texte: string;
+  apres: string;
+  debutCoupe: boolean;
+  finCoupee: boolean;
+}
+
+/** Ce que la recherche a trouvé dans un PDF : tous les passages comptés, les 50 premiers donnés. */
+export interface TrouvesPdf {
+  pages: number;
+  /** Aucune page n'a de texte (un PDF numérisé) : rien n'y a été cherché. */
+  sansTexte: boolean;
+  nombre: number;
+  passages: PassageTrouve[];
+}
+
+/** Les PDF d'un dossier, ses sous-dossiers compris si demandé. */
+export const listerPdfDossier = (dossier: string, sousDossiers: boolean) => invoke<ListePdf>("lister_pdf_dossier", { dossier, sousDossiers });
+
+/** Les passages d'un PDF où se trouve `requete` (cherchée comme dans le lecteur) ; `entiers` : mots entiers seulement. */
+export const chercherDansPdf = (chemin: string, requete: string, entiers: boolean) => invoke<TrouvesPdf>("chercher_dans_pdf", { chemin, requete, entiers });
+
 /** Compare l'ancienne version d'un PDF (`avant`) à la nouvelle (`apres`), telles qu'elles s'affichent. */
 export const comparerPdf = (avant: string, apres: string, options: OptionsComparaison) => invoke<Comparaison>("comparer_pdf", { avant, apres, options });
 

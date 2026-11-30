@@ -16,7 +16,7 @@ import { destination } from "./donnees/destination";
 import { ajouterRecent, ecrireRecents, lireRecents, retirerRecent, type DocumentRecent } from "./donnees/recents";
 import { BandeauMiseAJour, useMiseAJour } from "./MiseAJour";
 import { GROUPE_DE, GROUPES, OUTILS, type DefinitionOutil, type Outil } from "./outils";
-import { OUTIL_DEMANDE, sortesDe, transmettre, type DemandeOutil } from "./pages/commun/reception";
+import { LECTURE_DEMANDEE, OUTIL_DEMANDE, sortesDe, transmettre, type DemandeLecture, type DemandeOutil } from "./pages/commun/reception";
 import { MAC } from "./systeme";
 import Vignette from "./pages/commun/Vignette";
 import Lecteur from "./pages/lecteur/Lecteur";
@@ -128,6 +128,20 @@ export default function App() {
     setVue("lecteur");
     setRecents((avant) => ajouterRecent(avant, chemin, Date.now()));
   }
+
+  // Un outil (Rechercher dans des PDF) fait ouvrir un PDF dans le lecteur, à un passage trouvé.
+  const [demandeLecture, setDemandeLecture] = useState<(DemandeLecture & { numero: number }) | null>(null);
+  const lireDemande = useRef(lire);
+  lireDemande.current = lire;
+  useEffect(() => {
+    const demande = (evenement: Event) => {
+      const detail = (evenement as CustomEvent<DemandeLecture>).detail;
+      lireDemande.current(detail.chemin);
+      setDemandeLecture((avant) => ({ ...detail, numero: (avant?.numero ?? 0) + 1 }));
+    };
+    window.addEventListener(LECTURE_DEMANDEE, demande);
+    return () => window.removeEventListener(LECTURE_DEMANDEE, demande);
+  }, []);
 
   /**
    * Ferme l'onglet d'un PDF : le lecteur passe à son voisin. Ouvert avec son mot de passe, le PDF
@@ -297,6 +311,7 @@ export default function App() {
             ouverts={ouverts}
             onOnglet={setLu}
             onFermer={fermer}
+            demande={demandeLecture}
           />
         </Box>
         {OUTILS.map(({ cle, icone: Icone, page: Page, accepte }) => (

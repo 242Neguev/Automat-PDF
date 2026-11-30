@@ -54,6 +54,7 @@ mod pixels;
 mod police;
 mod police_origine;
 mod powershell;
+mod recherche_dossier;
 mod rendu;
 mod securite;
 #[cfg(target_os = "macos")]
@@ -289,6 +290,8 @@ pub fn run() {
             commandes::textes_pdf,
             commandes::mots_page,
             commandes::comparer_pdf,
+            commandes::lister_pdf_dossier,
+            commandes::chercher_dans_pdf,
             commandes::separer_par_personne,
             commandes::envoyer_par_outlook,
             commandes::envoyer_par_messagerie,

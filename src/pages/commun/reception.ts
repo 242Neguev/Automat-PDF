@@ -74,3 +74,22 @@ export interface DemandeOutil {
 export function demanderOutil(outil: string, fichiers: string[]) {
   window.dispatchEvent(new CustomEvent<DemandeOutil>(OUTIL_DEMANDE, { detail: { outil, fichiers } }));
 }
+
+/** Événement : un outil (Rechercher dans des PDF) fait ouvrir un PDF dans le lecteur, à un passage trouvé. */
+export const LECTURE_DEMANDEE = "automat-pdf:lecture-demandee";
+
+/**
+ * Ce qu'un outil demande au lecteur : le PDF, ce qu'il faut y chercher, et l'occurrence à montrer
+ * (sa page, à partir de 0, et son rang dans la page, comme le lecteur les compte).
+ */
+export interface DemandeLecture {
+  chemin: string;
+  recherche: string;
+  page: number;
+  rang: number;
+}
+
+/** Fait ouvrir un PDF dans le lecteur, la recherche faite, à l'occurrence donnée. */
+export function demanderLecture(demande: DemandeLecture) {
+  window.dispatchEvent(new CustomEvent<DemandeLecture>(LECTURE_DEMANDEE, { detail: demande }));
+}

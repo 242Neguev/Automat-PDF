@@ -74,6 +74,17 @@ describe("recherche d'une tâche", () => {
     expect(trouver("voir les pages")?.[0]).toBe("extraire");
   });
 
+  it("mène à la recherche dans tout un dossier", () => {
+    for (const recherche of ["rechercher dans un dossier", "trouver un mot dans mes pdf", "chercher dans plusieurs pdf", "retrouver une référence", "rechercher un nom dans des pdf"]) {
+      expect(trouver(recherche)?.[0], recherche).toBe("rechercher");
+    }
+    // Masquer un nom reste l'affaire de « Masquer des passages » ; le texte d'un PDF, celle de « PDF en texte ».
+    expect(trouver("masquer un nom")?.[0]).toBe("caviarder");
+    expect(trouver("pdf en texte")).toContain("pdfEnTexte");
+    expect(trouver("pdf en texte")).not.toContain("rechercher");
+    expect(trouver("cacher un nom")).toEqual(["caviarder"]);
+  });
+
   it("accepte un début de mot et un pluriel", () => {
     expect(trouver("sign")).toEqual(["signature"]);
     expect(trouver("signatures")).toEqual(["signature"]);

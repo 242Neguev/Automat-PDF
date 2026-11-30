@@ -559,6 +559,30 @@ html[data-fenetre="verre"][data-mantine-color-scheme="light"] {
   border-radius: var(--mantine-radius-md);
   background: var(--automat-encart);
 }
+
+/* Rechercher dans des PDF : un passage trouvé par ligne (sa page, le texte autour) ; ce qui a été
+   trouvé, surligné comme dans le lecteur. */
+.ligne-passage {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--mantine-radius-sm);
+  color: inherit;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+.ligne-passage:hover,
+.ligne-passage:focus-visible {
+  background-color: var(--automat-survol-fond);
+}
+.passage-trouve {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: rgba(255, 210, 0, 0.5);
+  color: inherit;
+}
 .colonne-vignettes {
   width: 128px;
   flex-shrink: 0;

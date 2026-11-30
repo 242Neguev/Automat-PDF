@@ -14,6 +14,7 @@ import {
   IconFileTypeDocx,
   IconFileTypePdf,
   IconFileTypeTxt,
+  IconFolderSearch,
   IconLayersIntersect,
   IconLayoutColumns,
   IconLayoutGrid,
@@ -53,6 +54,7 @@ import Compresser from "./pages/optimiser/Compresser";
 import OrganiserPdf from "./pages/organiser/OrganiserPdf";
 import RecadrerPages from "./pages/organiser/RecadrerPages";
 import Comparer from "./pages/relire/Comparer";
+import RechercherDossier from "./pages/relire/RechercherDossier";
 import InformationsCachees from "./pages/securite/InformationsCachees";
 import MotDePasse from "./pages/securite/MotDePasse";
 import ExtrairePages from "./pages/separation/ExtrairePages";
@@ -148,7 +150,10 @@ export const GROUPES: Groupe[] = [
     cle: "relire",
     teinte: "corail",
     icone: IconEyeglass,
-    outils: [{ cle: "comparer", icone: IconFileDiff, page: Comparer, accepte: ["pdf"] }],
+    outils: [
+      { cle: "comparer", icone: IconFileDiff, page: Comparer, accepte: ["pdf"] },
+      { cle: "rechercher", icone: IconFolderSearch, page: RechercherDossier, accepte: ["pdf"] },
+    ],
   },
 ];
 

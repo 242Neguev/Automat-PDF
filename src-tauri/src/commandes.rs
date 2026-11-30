@@ -579,6 +579,25 @@ pub async fn comparer_pdf(
     en_arriere_plan(move || operations::comparer_pdf(&avant, &apres, options)).await
 }
 
+/// Les PDF d'un dossier (et de ses sous-dossiers), pour y rechercher un mot.
+#[tauri::command]
+pub async fn lister_pdf_dossier(
+    dossier: String,
+    sous_dossiers: bool,
+) -> Result<crate::recherche_dossier::ListePdf, Erreur> {
+    en_arriere_plan(move || operations::lister_pdf_dossier(&dossier, sous_dossiers)).await
+}
+
+/// Les passages d'un PDF où se trouve un mot, un nom ou un numéro.
+#[tauri::command]
+pub async fn chercher_dans_pdf(
+    chemin: String,
+    requete: String,
+    entiers: bool,
+) -> Result<crate::recherche_dossier::TrouvesPdf, Erreur> {
+    en_arriere_plan(move || operations::chercher_dans_pdf(&chemin, &requete, entiers)).await
+}
+
 /// Un PDF par personne (protégé par son mot de passe s'il en a un) ; renvoie les fichiers créés.
 #[tauri::command]
 pub async fn separer_par_personne(
