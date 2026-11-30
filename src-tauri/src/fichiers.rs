@@ -15,6 +15,8 @@ pub enum Nature {
     Liste,
     Pdf,
     Image,
+    /// Un certificat de signature avec sa clé (PKCS #12).
+    Certificat,
 }
 
 impl Nature {
@@ -23,6 +25,7 @@ impl Nature {
             Nature::Liste => &["xlsx", "xlsm", "xls", "ods", "csv", "tsv", "txt"],
             Nature::Pdf => &["pdf"],
             Nature::Image => &["jpg", "jpeg", "png", "webp", "tif", "tiff", "bmp", "gif"],
+            Nature::Certificat => &["p12", "pfx"],
         }
     }
 
@@ -31,6 +34,7 @@ impl Nature {
             Nature::Liste => 50 * 1024 * 1024,
             Nature::Pdf => 500 * 1024 * 1024,
             Nature::Image => 100 * 1024 * 1024,
+            Nature::Certificat => 1024 * 1024,
         }
     }
 
@@ -42,6 +46,9 @@ impl Nature {
             Nature::Pdf => format!("Format non pris en charge (.{extension}) : choisissez un PDF."),
             Nature::Image => format!(
                 "Format d'image non pris en charge (.{extension}) : utilisez un JPG, un PNG, un WEBP, un TIFF, un BMP ou un GIF."
+            ),
+            Nature::Certificat => format!(
+                "Ce n'est pas un certificat de signature (.{extension}) : choisissez un fichier .p12 ou .pfx."
             ),
         }
     }

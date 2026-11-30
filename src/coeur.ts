@@ -1,6 +1,6 @@
 // Accès typé aux commandes du cœur Rust (voir src-tauri/src/commandes.rs).
 import { invoke } from "@tauri-apps/api/core";
-import type { pourLeCoeur, ValeurChamp } from "./donnees/annotations";
+import type { pourLeCoeur, Trace, ValeurChamp } from "./donnees/annotations";
 
 export interface Erreur {
   message: string;
@@ -687,6 +687,56 @@ export const versionSignee = (chemin: string, fin: number) => invoke<string>("ve
 
 /** La signature et les initiales dessinées, gardées sur cet ordinateur (JSON ; vide : aucune). */
 export const signaturesGardees = () => invoke<string>("lire_signatures");
+
+/** Signer avec un certificat (1.0.0) : ce qu'un certificat (.p12, .pfx) dit de son titulaire. */
+export interface InfosCertificat {
+  nom: string;
+  organisation: string | null;
+  courriel: string | null;
+  emetteur: string | null;
+  /** Dates de validité (ISO 8601). */
+  debut: string | null;
+  fin: string | null;
+  expire: boolean;
+  pasEncoreValable: boolean;
+  /** Émis par lui-même : les lecteurs de PDF ne le reconnaîtront pas d'office. */
+  autosigne: boolean;
+  /** Sa clé (« RSA 2048 bits »). */
+  cle: string;
+}
+/** Le certificat choisi, et son mot de passe (envoyé au cœur, jamais gardé). */
+export interface CertificatChoisi {
+  chemin: string;
+  motDePasse: string;
+}
+/** La place d'une signature visible : sa page (à partir de 0 ; -1 : la dernière), en fractions de la page affichée. */
+export interface PlaceSignature {
+  page: number;
+  x: number;
+  y: number;
+  largeur: number;
+  hauteur: number;
+}
+/** Où et comment signer : visible à une place, dans un champ de signature, ou invisible. */
+export interface OptionsSignature {
+  place: PlaceSignature | null;
+  champ: string | null;
+  motif: string;
+  lieu: string;
+  /** La signature manuscrite à montrer dans la signature visible. */
+  trace: Trace | null;
+  /** La date montrée, à l'heure de l'ordinateur. */
+  dateAffichee: string;
+  /** Horodater par Internet (seule une empreinte est envoyée). */
+  horodatage: boolean;
+}
+export const lireCertificat = (chemin: string, motDePasse: string) => invoke<InfosCertificat>("lire_certificat", { chemin, motDePasse });
+/** Signe un PDF avec un certificat (PAdES), enregistré dans `sortie`. */
+export const signerAvecCertificat = (chemin: string, sortie: string, certificat: CertificatChoisi, options: OptionsSignature) =>
+  invoke<void>("signer_avec_certificat", { chemin, sortie, certificat, options });
+/** Signe chaque PDF avec le même certificat (« … - signé.pdf » dans `dossier`) ; avancement par « progression-conversion ». */
+export const signerLot = (fichiers: string[], certificat: CertificatChoisi, options: OptionsSignature, dossier: string) =>
+  invoke<Conversions>("signer_lot", { fichiers, certificat, options, dossier });
 
 /** Garde la signature et les initiales sur cet ordinateur (JSON ; vide : les oublie). */
 export const garderSignatures = (contenu: string) => invoke<void>("enregistrer_signatures", { contenu });

@@ -191,7 +191,7 @@ pub(crate) fn oid(tlv: &Tlv) -> Option<String> {
 }
 
 /// Le contenu d'une chaîne d'octets, aussi quand le BER l'écrit en morceaux.
-fn octets_de(tlv: &Tlv) -> Vec<u8> {
+pub(crate) fn octets_de(tlv: &Tlv) -> Vec<u8> {
     fn ajouter(tlv: &Tlv, sortie: &mut Vec<u8>, profondeur: usize) {
         if !tlv.construit {
             sortie.extend_from_slice(tlv.contenu);
@@ -207,7 +207,7 @@ fn octets_de(tlv: &Tlv) -> Vec<u8> {
 }
 
 /// Un entier positif, sans ses zéros de tête.
-fn entier_positif<'a>(tlv: &Tlv<'a>) -> Option<&'a [u8]> {
+pub(crate) fn entier_positif<'a>(tlv: &Tlv<'a>) -> Option<&'a [u8]> {
     if !tlv.est(2) || tlv.contenu.is_empty() {
         return None;
     }

@@ -60,6 +60,30 @@ fn par_lot<T>(
     Ok((conversions, details))
 }
 
+/// Signe chaque PDF avec le même certificat, de la même façon (« … - signé.pdf ») : à la même
+/// place, ou dans le champ de signature de même nom (des bulletins de paie, des attestations).
+pub fn signer(
+    fichiers: &[String],
+    certificat: &crate::signer::CertificatChoisi,
+    options: &crate::signer::OptionsSignature,
+    dossier: &str,
+    avancement: Avancement,
+) -> Result<Conversions, Erreur> {
+    let signataire = crate::signer::charger(certificat)?;
+    let (conversions, _) = par_lot(
+        "Signer avec un certificat",
+        fichiers,
+        dossier,
+        " - signé",
+        avancement,
+        |nom, octets, cible| {
+            let signe = crate::signer::signer_avec(&octets, nom, &signataire, options)?;
+            fichiers::enregistrer(cible, &signe)
+        },
+    )?;
+    Ok(conversions)
+}
+
 /// Ce qu'a fait la compression d'un lot : les PDF écrits, ceux en échec, et la taille des PDF
 /// compressés, avant et après (octets).
 #[derive(Debug, Default, Serialize)]

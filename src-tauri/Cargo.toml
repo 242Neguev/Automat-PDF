@@ -60,6 +60,16 @@ sha2 = "0.11"
 rsa = { version = "0.10", default-features = false, features = ["std", "pkcs1v15"] }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 p384 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
+# Signer avec un certificat (1.0.0) : le certificat et sa clé, lus dans un fichier .p12 ou .pfx
+# protégé par un mot de passe (PKCS #12). Chiffrement AES (PBES2, PBKDF2) des fichiers récents ;
+# Triple DES et RC2 de ceux qu'exportent encore Windows, macOS et OpenSSL 1.x ; contrôle par HMAC.
+# RustCrypto, comme le reste (licences MIT ou Apache).
+aes = "0.9"
+cbc = "0.2"
+des = "0.9"
+rc2 = "0.9"
+hmac = "0.13"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 # Comparer deux versions d'un PDF : lettres accentuées écrites de deux façons, ligatures (« ﬁ »)
 # ramenées à une même forme (déjà utilisé par lopdf, pour les mots de passe des PDF).
 unicode-normalization = "0.1"

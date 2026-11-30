@@ -13,6 +13,7 @@ mod compression;
 mod confiance;
 mod confidentialite;
 mod contenu;
+mod der;
 mod docx;
 mod envoi;
 mod erreur;
@@ -53,6 +54,7 @@ mod pdfa;
 mod pieces_jointes;
 mod pilotage;
 mod pixels;
+mod pkcs12;
 mod police;
 mod police_origine;
 mod powershell;
@@ -63,6 +65,7 @@ mod securite;
 #[cfg(target_os = "macos")]
 mod services;
 mod signatures;
+mod signer;
 mod texte;
 mod volume;
 mod xlsx;
@@ -293,6 +296,9 @@ pub fn run() {
             commandes::compresser_pdf,
             commandes::compresser_lot,
             commandes::proteger_lot,
+            commandes::lire_certificat,
+            commandes::signer_avec_certificat,
+            commandes::signer_lot,
             commandes::deverrouiller_lot,
             commandes::marquer_lot,
             commandes::pdfa_lot,

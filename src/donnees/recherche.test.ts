@@ -21,7 +21,8 @@ describe("recherche d'une tâche", () => {
   });
 
   it("trouve l'outil avec les mots de tous les jours", () => {
-    expect(trouver("signer")).toEqual(["signature"]);
+    // Signer : la signature dessinée d'abord, puis celle d'un certificat.
+    expect(trouver("signer")).toEqual(["signature", "certificat"]);
     expect(trouver("alléger")).toEqual(["compresser"]);
     expect(trouver("réduire la taille")).toEqual(["compresser"]);
     expect(trouver("mot de passe")).toEqual(["motDePasse"]);
@@ -103,8 +104,16 @@ describe("recherche d'une tâche", () => {
     expect(trouver("insérer une signature")).toEqual(["signature"]);
   });
 
+  it("mène à la signature avec un certificat", () => {
+    for (const recherche of ["signer avec un certificat", "signature numérique", "signature électronique", "certificat p12", "signer numériquement des bulletins"]) {
+      expect(trouver(recherche)?.[0], recherche).toBe("certificat");
+    }
+    // Une signature dessinée s'insère toujours avec « Signature ou cachet ».
+    expect(trouver("insérer une signature")).toEqual(["signature"]);
+  });
+
   it("accepte un début de mot et un pluriel", () => {
-    expect(trouver("sign")).toEqual(["signature"]);
+    expect(trouver("sign")).toEqual(["signature", "certificat"]);
     expect(trouver("signatures")).toEqual(["signature"]);
   });
 

@@ -589,6 +589,51 @@ pub async fn compresser_lot<R: tauri::Runtime>(
     .await
 }
 
+/// Un certificat de signature (.p12, .pfx) : ce qu'il dit de son titulaire, une fois son mot de
+/// passe contrôlé (1.0.0, signer avec un certificat).
+#[tauri::command]
+pub async fn lire_certificat(
+    chemin: String,
+    mot_de_passe: String,
+) -> Result<crate::signer::InfosCertificat, Erreur> {
+    en_arriere_plan(move || crate::signer::lire_certificat(&chemin, &mot_de_passe)).await
+}
+
+/// Signe un PDF avec un certificat (PAdES), enregistré dans `sortie`.
+#[tauri::command]
+pub async fn signer_avec_certificat(
+    chemin: String,
+    sortie: String,
+    certificat: crate::signer::CertificatChoisi,
+    options: crate::signer::OptionsSignature,
+) -> Result<(), Erreur> {
+    en_arriere_plan(move || crate::signer::signer_fichier(&chemin, &sortie, &certificat, &options))
+        .await
+}
+
+/// Traitement par lot : signe chaque PDF avec le même certificat, dans `dossier`.
+#[tauri::command]
+pub async fn signer_lot<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    certificat: crate::signer::CertificatChoisi,
+    options: crate::signer::OptionsSignature,
+    dossier: String,
+) -> Result<crate::office::Conversions, Erreur> {
+    en_arriere_plan(move || {
+        crate::lot::signer(
+            &fichiers,
+            &certificat,
+            &options,
+            &dossier,
+            &|fait, total| {
+                let _ = app.emit("progression-conversion", (fait, total));
+            },
+        )
+    })
+    .await
+}
+
 /// Traitement par lot : protège chaque PDF par le même mot de passe, dans `dossier`.
 #[tauri::command]
 pub async fn proteger_lot<R: tauri::Runtime>(

@@ -592,6 +592,19 @@ pub fn formulaire(document: &Document) -> Formulaire {
     }
 }
 
+/// Le champ de signature vide (pas encore signé) de ce nom complet, et son premier widget (le
+/// même objet quand le champ n'en a qu'un) : où poser une signature numérique (1.0.0).
+pub(crate) fn champ_de_signature_vide(
+    document: &Document,
+    nom: &str,
+) -> Option<(ObjectId, ObjectId)> {
+    let (noeuds, _) = noeuds(document);
+    let noeud = noeuds.into_iter().find(|noeud| {
+        noeud.nom == nom && noeud.sorte() == Some(Sorte::Signature) && noeud.herite.valeur.is_none()
+    })?;
+    Some((noeud.id, *noeud.widgets.first()?))
+}
+
 /// Les champs de signature signés (signature numérique) : nom complet, valeur (/V, le dictionnaire
 /// de la signature) et place de leurs widgets sur les pages affichées.
 pub(crate) fn champs_signes(document: &Document) -> Vec<(String, Object, Vec<Widget>)> {

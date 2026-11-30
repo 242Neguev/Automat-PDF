@@ -1539,3 +1539,57 @@ textarea.champ-pdf__saisie {
 .ligne-champ[data-erreur] {
   color: var(--mantine-color-red-7);
 }
+
+/* Signer avec un certificat (1.0.0) : la place de la signature visible, sur l'aperçu de la page. */
+.place-signature {
+  outline: 1.5px dashed var(--mantine-color-eau-6);
+  background: color-mix(in srgb, var(--mantine-color-eau-6) 10%, white);
+  cursor: move;
+  touch-action: none;
+}
+.place-signature:focus-visible {
+  outline-style: solid;
+}
+/* La signature visible comme le cœur la dessine : la signature manuscrite (ou le nom) à gauche, les détails à droite. */
+.place-signature__dessin {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+.place-signature__nom {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  color: #142e73;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.15;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.place-signature__texte {
+  position: absolute;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #000;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.place-signature__poignee {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid white;
+  border-radius: 3px;
+  background: var(--mantine-color-eau-6);
+  cursor: nwse-resize;
+}

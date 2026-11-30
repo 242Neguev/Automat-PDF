@@ -939,7 +939,7 @@ const POINTS_SIGNATURE_MAX: usize = 20_000;
 
 /// Le chemin lissé d'un trait, en opérateurs du contenu PDF : des courbes qui passent par le
 /// milieu de chaque segment (comme l'aperçu du lecteur) ; un seul point : un point rond.
-fn chemin_lisse(points: &[(f64, f64)]) -> String {
+pub(crate) fn chemin_lisse(points: &[(f64, f64)]) -> String {
     let milieu = |(xa, ya): (f64, f64), (xb, yb): (f64, f64)| ((xa + xb) / 2.0, (ya + yb) / 2.0);
     match points {
         [] => String::new(),
