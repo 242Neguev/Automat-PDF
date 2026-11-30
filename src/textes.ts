@@ -321,6 +321,11 @@ export const textes = {
           signatures: "d'autres signatures, ou des données de vérification",
         } as Record<string, string>,
         nonPermise: "l'auteur ne le permet pas",
+        permet: {
+          1: "Son auteur ne permet aucune modification du document.",
+          2: "Son auteur permet seulement de remplir le formulaire et de signer.",
+          3: "Son auteur permet seulement de remplir le formulaire, de signer et de commenter.",
+        } as Record<1 | 2 | 3, string>,
         voirVersion: "Voir la version signée",
         voirVersionAide: "Ouvre, dans un nouvel onglet, le document tel qu'il était au moment de cette signature.",
         identite: {
@@ -357,6 +362,7 @@ export const textes = {
       },
       gardees: "Ses signatures numériques restent valables : vos modifications sont enregistrées à la suite de la version signée.",
       pagesChangees: "Vos corrections changent ce qui a été signé : ses signatures numériques le signalent.",
+      certificationRompue: "Ce PDF est certifié, et son auteur ne permet pas ces modifications : les lecteurs de PDF montreront sa certification comme rompue.",
     },
     deposerIci: "Déposez votre PDF : il s'ouvrira dans le lecteur",
     alt: (n: number) => `Page ${n}`,
@@ -675,7 +681,7 @@ export const textes = {
       sousTitre:
         "Signer numériquement un PDF, ou tout un lot, avec un certificat : une signature visible ou non, que vérifient Acrobat et les autres lecteurs de PDF, horodatée si vous le voulez.",
       motsCles:
-        "certificat certificats numérique numériquement électronique pades cades p12 pfx eidas parapheur horodatage horodater lot bulletins carte cartes puce token clé usb trousseau magasin, signature numérique, signature électronique, signer numériquement",
+        "certificat certificats numérique numériquement électronique pades cades p12 pfx eidas parapheur horodatage horodater lot bulletins carte cartes puce token clé usb trousseau magasin certifier certification docmdp, certifier un pdf, carte à puce, clé de signature, signature numérique, signature électronique, signer numériquement",
     },
     motDePasse: {
       titre: "Mot de passe",
@@ -1199,6 +1205,20 @@ export const textes = {
     lieuExemple: "Brazzaville",
     horodatage: "Horodater par Internet",
     horodatageAide: "Une autorité d'horodatage (DigiCert) atteste l'heure de la signature ; seule une empreinte du document lui est envoyée.",
+    certifier: "Certifier le document",
+    certifierAide:
+      "La signature de l'auteur, la première du document : elle dit ce qui reste permis ensuite. Une modification non permise montrera la certification comme rompue.",
+    certifierDejaSigne: "Ce PDF est déjà signé : seule la première signature d'un document peut le certifier.",
+    permis: "Ce qui reste permis ensuite",
+    niveaux: { 1: "Rien : plus aucune modification", 2: "Remplir le formulaire et signer", 3: "Remplir, signer et commenter" } as Record<1 | 2 | 3, string>,
+    niveauxAide: {
+      1: "Le document est figé : même une autre signature romprait la certification.",
+      2: "Le choix courant : les destinataires peuvent remplir les champs et signer, rien d'autre.",
+      3: "Comme le choix courant, et ajouter des commentaires (notes, surlignages).",
+    } as Record<1 | 2 | 3, string>,
+    apercuCertifie: "Certifié numériquement par",
+    certifie: "PDF certifié",
+    certifieDetail: "Ouvrez-le : votre lecteur de PDF montre la certification, et ce qu'elle permet.",
     signataire: "Le signataire",
     apercu: "Signé numériquement par",
     apercuDate: (date: string) => `Le ${date}`,
@@ -1212,6 +1232,7 @@ export const textes = {
     signeDetail: "Ouvrez-le : votre lecteur de PDF montre la signature et la vérifie.",
     signeHorodate: "Signé et horodaté. Ouvrez-le : votre lecteur de PDF montre la signature et la vérifie.",
     lot: (n: number) => `${n} PDF signé${n > 1 ? "s" : ""}`,
+    lotCertifie: (n: number) => `${n} PDF certifié${n > 1 ? "s" : ""}`,
     raisons: {
       certificat: "Choisissez le certificat, puis ouvrez-le avec son mot de passe.",
       systeme: "Choisissez le certificat dans la liste.",

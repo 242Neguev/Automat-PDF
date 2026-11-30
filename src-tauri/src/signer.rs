@@ -15,7 +15,7 @@
 
 use std::time::Duration;
 
-use lopdf::{Document, Object, ObjectId, Stream, StringFormat, dictionary};
+use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat, dictionary};
 use p256::ecdsa::signature::hazmat::PrehashSigner;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -537,6 +537,10 @@ pub struct OptionsSignature {
     /// Horodater par Internet.
     #[serde(default)]
     pub horodatage: bool,
+    /// Certifier le document (1.1.0) : la signature de l'auteur, la première du document, qui
+    /// fixe les modifications permises ensuite : 1 aucune ; 2 remplir et signer ; 3 aussi commenter.
+    #[serde(default)]
+    pub certification: Option<u8>,
 }
 
 /// Une date PDF, en temps universel : « D:20261130130500Z ».
@@ -711,6 +715,19 @@ pub(crate) fn signer_pdf(
              pas possible."
         )));
     }
+    if let Some(niveau) = options.certification {
+        if !(1..=3).contains(&niveau) {
+            return Err(Erreur::simple(
+                "Les modifications permises par une certification vont de 1 à 3.",
+            ));
+        }
+        if !crate::signatures::signatures(octets, nom).is_empty() {
+            return Err(Erreur::simple(format!(
+                "« {nom} » porte déjà une signature : seule la première signature d'un document \
+                 peut le certifier. Signez-le sans le certifier."
+            )));
+        }
+    }
     let mut document = base.clone();
     let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
     if pages.is_empty() {
@@ -800,7 +817,47 @@ pub(crate) fn signer_pdf(
     if !options.lieu.trim().is_empty() {
         signature.set("Location", texte_pdf(options.lieu.trim()));
     }
+    if let Some(niveau) = options.certification {
+        // La certification (DocMDP) : les modifications permises ensuite.
+        signature.set(
+            "Reference",
+            vec![
+                dictionary! {
+                    "Type" => "SigRef",
+                    "TransformMethod" => "DocMDP",
+                    "TransformParams" => dictionary! {
+                        "Type" => "TransformParams",
+                        "P" => i64::from(niveau),
+                        "V" => "1.2",
+                    },
+                }
+                .into(),
+            ],
+        );
+    }
     let id_signature = document.add_object(signature);
+    if options.certification.is_some() {
+        // Le catalogue désigne la signature qui certifie le document.
+        let racine = document
+            .trailer
+            .get(b"Root")
+            .and_then(Object::as_reference)
+            .map_err(|_| Erreur::simple("Le catalogue du PDF est illisible."))?;
+        // Les autres permissions du PDF (les droits d'usage d'Adobe, /UR3) restent.
+        let mut permissions = match document
+            .get_dictionary(racine)
+            .and_then(|catalogue| catalogue.get(b"Perms"))
+        {
+            Ok(Object::Dictionary(existant)) => existant.clone(),
+            Ok(Object::Reference(id)) => document.get_dictionary(*id).cloned().unwrap_or_default(),
+            _ => Dictionary::new(),
+        };
+        permissions.set("DocMDP", Object::Reference(id_signature));
+        document
+            .get_dictionary_mut(racine)
+            .map_err(|_| Erreur::simple("Le catalogue du PDF est illisible."))?
+            .set("Perms", permissions);
+    }
     // L'apparence de la signature, si son widget a une place.
     let rect = document
         .get_dictionary(widget)
@@ -811,10 +868,12 @@ pub(crate) fn signer_pdf(
         && x1 - x0 >= 1.0
         && y1 - y0 >= 1.0
     {
-        let mut details = vec![
-            "Signé numériquement par".to_string(),
-            signataire_nom.clone(),
-        ];
+        let entete = if options.certification.is_some() {
+            "Certifié numériquement par"
+        } else {
+            "Signé numériquement par"
+        };
+        let mut details = vec![entete.to_string(), signataire_nom.clone()];
         if !options.date_affichee.trim().is_empty() {
             details.push(format!("Le {}", options.date_affichee.trim()));
         }
@@ -1010,7 +1069,7 @@ mod tests {
 
     use super::*;
     use crate::essais::{CleEssai, Identite, PdfSigne, cms_essai, pdf_herite, pdf_signe};
-    use crate::signatures::{Integrite, signatures};
+    use crate::signatures::{Integrite, Sorte, signatures};
 
     const MOT_DE_PASSE: &str = "Essai 2026";
     /// Le 18 novembre 2026, en secondes depuis 1970.
@@ -1294,5 +1353,79 @@ mod tests {
             .err()
             .unwrap();
         assert!(erreur.message.contains("certifié"), "{}", erreur.message);
+    }
+
+    #[test]
+    fn certifie_un_pdf_et_permet_ensuite_ce_qu_il_dit() {
+        let octets = pdf_herite(1, "Contrat");
+        let mut options = visible();
+        options.certification = Some(2);
+        let certifie = signer_pdf(&octets, "Contrat.pdf", &jeanne(), &options, DATE, None).unwrap();
+        let lues = signatures(&certifie, "Contrat.pdf");
+        assert_eq!(lues.len(), 1, "{lues:?}");
+        assert_eq!(lues[0].sorte, Sorte::Certification);
+        assert_eq!(lues[0].permissions, Some(2));
+        assert_eq!(lues[0].integrite, Integrite::Intacte, "{:?}", lues[0]);
+        // Le catalogue désigne la signature qui certifie.
+        let document = pdf::charger(&certifie, "Contrat.pdf").unwrap();
+        let permissions = document
+            .catalog()
+            .unwrap()
+            .get(b"Perms")
+            .unwrap()
+            .as_dict()
+            .unwrap();
+        assert!(permissions.get(b"DocMDP").unwrap().as_reference().is_ok());
+        // Son apparence le dit.
+        let apparence = document
+            .objects
+            .values()
+            .filter_map(|o| o.as_stream().ok())
+            .any(|flux| {
+                let contenu = flux
+                    .decompressed_content()
+                    .unwrap_or_else(|_| flux.content.clone());
+                String::from_utf8_lossy(&contenu).contains(&chaine("Certifié numériquement par"))
+            });
+        assert!(apparence);
+        // Remplir et signer sont permis : une deuxième signature garde la certification intacte.
+        let deux = signer_pdf(
+            &certifie,
+            "Contrat.pdf",
+            &jeanne(),
+            &visible(),
+            DATE + 60,
+            None,
+        )
+        .unwrap();
+        let lues = signatures(&deux, "Contrat.pdf");
+        assert_eq!(lues.len(), 2);
+        assert!(
+            lues.iter().all(|l| l.integrite == Integrite::Intacte),
+            "{lues:?}"
+        );
+        assert_eq!(lues[1].sorte, Sorte::Approbation);
+        // Une certification n'est que la première signature d'un document.
+        let erreur = signer_pdf(&deux, "Contrat.pdf", &jeanne(), &options, DATE, None)
+            .err()
+            .unwrap();
+        assert!(
+            erreur.message.contains("déjà une signature"),
+            "{}",
+            erreur.message
+        );
+        // Sans modification permise : plus aucune signature ensuite.
+        options.certification = Some(1);
+        let fige = signer_pdf(&octets, "Contrat.pdf", &jeanne(), &options, DATE, None).unwrap();
+        assert_eq!(signatures(&fige, "Contrat.pdf")[0].permissions, Some(1));
+        assert!(signer_pdf(&fige, "Contrat.pdf", &jeanne(), &visible(), DATE, None).is_err());
+        // Ni zéro, ni quatre.
+        options.certification = Some(4);
+        assert!(signer_pdf(&octets, "Contrat.pdf", &jeanne(), &options, DATE, None).is_err());
+        if let Ok(dossier) = std::env::var("SORTIE_CERTIFICATION") {
+            std::fs::write(format!("{dossier}/certifie-p2.pdf"), &certifie).unwrap();
+            std::fs::write(format!("{dossier}/certifie-p2-puis-signe.pdf"), &deux).unwrap();
+            std::fs::write(format!("{dossier}/certifie-p1.pdf"), &fige).unwrap();
+        }
     }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModificationsSignature, SignaturePdf } from "../coeur";
-import { dateLisible, etatDe, etatGeneral, jourLisible, modificationsDe, nonPermises, parPaires, permises, signaturesDeLaPage } from "./signatures";
+import { dateLisible, etatDe, etatGeneral, jourLisible, modificationsDe, niveauCertification, nonPermises, parPaires, permises, signaturesDeLaPage } from "./signatures";
 
 const aucune: ModificationsSignature = { formulaire: false, signatures: false, commentaires: false, pages: false, autres: false };
 
@@ -69,6 +69,8 @@ describe("signatures numériques", () => {
     expect(etatDe(certifiee(2, { commentaires: true }))).toBe("invalide");
     expect(nonPermises(certifiee(2, { commentaires: true, formulaire: true }))).toEqual(["commentaires"]);
     expect(etatDe(certifiee(3, { commentaires: true }))).toBe("valide");
+    // Le niveau montré dans le panneau : 2 quand le PDF ne le dit pas, ramené entre 1 et 3 sinon.
+    expect([null, 0, 1, 2, 3, 7].map((permissions) => niveauCertification(signature({ sorte: "certification", permissions })))).toEqual([2, 1, 1, 2, 3, 3]);
   });
 
   it("donne le verdict de la moins bonne signature", () => {

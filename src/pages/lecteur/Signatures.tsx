@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Collapse, Drawer, Group, Stack, Text, ThemeIcon, UnstyledButton } from "@mantine/core";
 import { IconAlertTriangle, IconChevronDown, IconCircleCheck, IconCircleX, IconClockHour4, IconEye, IconHistory, IconInfoCircle, IconShieldCheck, IconShieldX } from "@tabler/icons-react";
 import { versionSignee, type SignaturePdf } from "../../coeur";
-import { dateLisible, etatDe, etatGeneral, jourLisible, modificationsDe, nonPermises, parPaires, signaturesDeLaPage, type EtatSignature } from "../../donnees/signatures";
+import { dateLisible, etatDe, etatGeneral, jourLisible, modificationsDe, niveauCertification, nonPermises, parPaires, signaturesDeLaPage, type EtatSignature } from "../../donnees/signatures";
 import { MAC } from "../../systeme";
 import { textes } from "../../textes";
 import { signalerErreur } from "../commun/signalerErreur";
@@ -160,6 +160,13 @@ function CarteSignature({ signature, enAvant, onVoir, onVersion }: PropsCarte) {
               </ul>
             </Ligne>
           ))}
+
+        {/* Ce que l'auteur permet après sa certification. */}
+        {signature.sorte === "certification" && (
+          <div data-permissions={niveauCertification(signature)}>
+            <Ligne sorte="info">{p.permet[niveauCertification(signature)]}</Ligne>
+          </div>
+        )}
 
         {/* L'identité du signataire. */}
         {signature.confiance === "reconnue" ? (

@@ -402,6 +402,12 @@ export function nomSigne(nom: string): string {
   return `${base} - signé.pdf`;
 }
 
+/** Nom proposé pour le PDF certifié : « Contrat.pdf » → « Contrat - certifié.pdf ». */
+export function nomCertifie(nom: string): string {
+  const base = nom.replace(/\.pdf$/i, "");
+  return `${base} - certifié.pdf`;
+}
+
 /**
  * Ce qu'est le PDF à enregistrer, pour son nom : un formulaire (des champs créés), signé (seulement
  * des signatures), rempli (des champs du formulaire, signés ou non), ou annoté (dès qu'il y a autre

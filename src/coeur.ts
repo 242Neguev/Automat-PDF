@@ -733,6 +733,8 @@ export interface OptionsSignature {
   dateAffichee: string;
   /** Horodater par Internet (seule une empreinte est envoyée). */
   horodatage: boolean;
+  /** Certifier le document (1.1.0) : les modifications permises ensuite (1 aucune, 2 remplir et signer, 3 aussi commenter). */
+  certification: 1 | 2 | 3 | null;
 }
 export const lireCertificat = (chemin: string, motDePasse: string) => invoke<InfosCertificat>("lire_certificat", { chemin, motDePasse });
 /** Les certificats de l'ordinateur qui servent à signer des documents (1.1.0). */

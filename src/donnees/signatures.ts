@@ -11,6 +11,12 @@ export const SORTES_MODIFICATIONS: (keyof ModificationsSignature)[] = ["pages", 
 /** Ce qui a changé depuis la signature. */
 export const modificationsDe = (signature: SignaturePdf) => SORTES_MODIFICATIONS.filter((sorte) => signature.modifications[sorte]);
 
+/** Le niveau d'une certification : 1, 2 ou 3 ; 2 quand le PDF ne le dit pas, comme le veut la norme. */
+export function niveauCertification(signature: SignaturePdf): 1 | 2 | 3 {
+  const niveau = signature.permissions ?? 2;
+  return niveau <= 1 ? 1 : niveau >= 3 ? 3 : 2;
+}
+
 /**
  * Les modifications que la signature permet après elle. Une certification en fixe la liste :
  * aucune (1), remplir et signer (2), aussi commenter (3). Une signature ordinaire laisse remplir,
@@ -18,7 +24,7 @@ export const modificationsDe = (signature: SignaturePdf) => SORTES_MODIFICATIONS
  */
 export function permises(signature: SignaturePdf): (keyof ModificationsSignature)[] {
   if (signature.sorte !== "certification") return ["formulaire", "signatures", "commentaires"];
-  const niveau = signature.permissions ?? 2;
+  const niveau = niveauCertification(signature);
   return niveau >= 3 ? ["formulaire", "signatures", "commentaires"] : niveau === 2 ? ["formulaire", "signatures"] : ["signatures"];
 }
 

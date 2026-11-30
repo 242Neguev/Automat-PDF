@@ -60,8 +60,9 @@ fn par_lot<T>(
     Ok((conversions, details))
 }
 
-/// Signe chaque PDF avec le même certificat, de la même façon (« … - signé.pdf ») : à la même
-/// place, ou dans le champ de signature de même nom (des bulletins de paie, des attestations).
+/// Signe chaque PDF avec le même certificat, de la même façon (« … - signé.pdf », ou « … -
+/// certifié.pdf ») : à la même place, ou dans le champ de signature de même nom (des bulletins de
+/// paie, des attestations).
 pub fn signer(
     fichiers: &[String],
     certificat: &crate::signer::CertificatChoisi,
@@ -74,7 +75,11 @@ pub fn signer(
         "Signer avec un certificat",
         fichiers,
         dossier,
-        " - signé",
+        if options.certification.is_some() {
+            " - certifié"
+        } else {
+            " - signé"
+        },
         avancement,
         |nom, octets, cible| {
             let signe = crate::signer::signer_avec(&octets, nom, &signataire, options)?;
@@ -466,6 +471,60 @@ mod tests {
             ..options
         };
         assert!(proteger(&sources, &vide, &sortie.to_string_lossy(), &|_, _| {}).is_err());
+    }
+
+    #[test]
+    fn certifie_plusieurs_pdf_et_refuse_ceux_deja_signes() {
+        use crate::signatures::{Sorte, signatures};
+        use crate::signer::{CertificatChoisi, OptionsSignature};
+        let sortie = dossier("lot-certifier");
+        let certificat = CertificatChoisi::Fichier {
+            chemin: format!(
+                "{}/essais/certificats/rsa-chaine-3des.p12",
+                env!("CARGO_MANIFEST_DIR")
+            ),
+            mot_de_passe: "Essai 2026".into(),
+        };
+        let mut options = OptionsSignature {
+            motif: "Version définitive".into(),
+            ..OptionsSignature::default()
+        };
+        // D'abord signé sans certifier : « … - signé.pdf ».
+        let source = fichier_temporaire("lot-certifier", "Bulletin 1.pdf", &pdf_herite(1, "Un"));
+        let signe = signer(
+            std::slice::from_ref(&source),
+            &certificat,
+            &options,
+            &sortie.to_string_lossy(),
+            &|_, _| {},
+        )
+        .unwrap();
+        assert_eq!(noms(&signe.crees), ["Bulletin 1 - signé.pdf"]);
+        // Puis certifié : le PDF déjà signé ne peut plus l'être, l'autre l'est.
+        options.certification = Some(2);
+        let sources = [
+            fichier_temporaire("lot-certifier", "Bulletin 2.pdf", &pdf_herite(1, "Deux")),
+            signe.crees[0].clone(),
+        ];
+        let lot = signer(
+            &sources,
+            &certificat,
+            &options,
+            &sortie.to_string_lossy(),
+            &|_, _| {},
+        )
+        .unwrap();
+        assert_eq!(noms(&lot.crees), ["Bulletin 2 - certifié.pdf"]);
+        assert_eq!(lot.echecs.len(), 1);
+        assert!(
+            lot.echecs[0].message.contains("déjà une signature"),
+            "{:?}",
+            lot.echecs
+        );
+        let lues = signatures(&std::fs::read(&lot.crees[0]).unwrap(), "lu.pdf");
+        assert_eq!(lues.len(), 1);
+        assert_eq!(lues[0].sorte, Sorte::Certification);
+        assert_eq!(lues[0].permissions, Some(2));
     }
 
     #[test]

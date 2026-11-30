@@ -113,7 +113,7 @@ import { basculer, choixPourLeCoeur, nombreDeCalques, visibilitesDOrigine, type 
 import { nomDeFichierSur } from "../../donnees/piecesJointes";
 import { initialesDe, remplissable, signable } from "../../donnees/formulaire";
 import { boutonSuivant, deplacer, depuisPropositions, nouveauChamp, premiereErreur } from "../../donnees/champsNeufs";
-import { signaturesDeLaPage } from "../../donnees/signatures";
+import { nonPermises, signaturesDeLaPage } from "../../donnees/signatures";
 import { zoneDansCadre, type SignatureChoisie } from "../../donnees/signature";
 import { motsCouverts, occurrences, type Occurrence } from "../../donnees/recherche-texte";
 import { formaterTaille } from "../../donnees/tailles";
@@ -347,7 +347,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   useEffect(() => setReconnu(null), [chemin]);
   const [panneauSignatures, setPanneauSignatures] = useState<{ enAvant: string | null } | null>(null);
   // Après l'enregistrement d'un PDF signé : ses signatures restent valables, ou signalent les corrections.
-  const [signaturesGardees, setSignaturesGardees] = useState<"gardees" | "pagesChangees" | null>(null);
+  const [signaturesGardees, setSignaturesGardees] = useState<"gardees" | "pagesChangees" | "certificationRompue" | null>(null);
   const cadre = useRef<HTMLDivElement>(null);
   const defilement = useRef<HTMLDivElement>(null);
   const champRecherche = useRef<HTMLInputElement>(null);
@@ -1046,6 +1046,15 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       const signe = !avecAplatir && (signatures ?? []).some((s) => s.integrite === "intacte");
       const pagesChangees = annotations.some((a) => a.sorte === "correction" || a.sorte === "blanc");
       setSignaturesGardees(signe ? (pagesChangees ? "pagesChangees" : "gardees") : null);
+      // Un PDF certifié : le cœur relit le PDF enregistré, et dit si la certification permet ce qui a été fait.
+      if (signe && !pagesChangees && (signatures ?? []).some((s) => s.sorte === "certification")) {
+        void signaturesPdf(sortie).then(
+          (lues) => {
+            if (lues.some((s) => s.sorte === "certification" && nonPermises(s).length > 0)) setSignaturesGardees((avant) => (avant === "gardees" ? "certificationRompue" : avant));
+          },
+          () => undefined,
+        );
+      }
       const source = chemin;
       setHistoriques(({ [source]: _enregistrees, ...autres }) => autres);
       // Le PDF enregistré garde les retouches ; l'original (toujours ouvert dans son onglet) retrouve les siennes.

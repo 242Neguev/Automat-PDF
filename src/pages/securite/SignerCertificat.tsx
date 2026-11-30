@@ -4,7 +4,7 @@ import { IconAlertTriangle, IconCertificate, IconFileCertificate, IconKey, IconR
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { certificatsSysteme, formulairePdf, lireCertificat, pagesPdf, signaturesGardees, signerAvecCertificat, signerLot, type CertificatChoisi, type CertificatSysteme, type FormatPage, type InfosCertificat, type OptionsSignature } from "../../coeur";
 import type { Trace } from "../../donnees/annotations";
-import { nomSigne } from "../../donnees/annotations";
+import { nomCertifie, nomSigne } from "../../donnees/annotations";
 import { agrandir, dateAffichee, dateCourte, deplacer, libelleCertificat, PLACE_PAR_DEFAUT, type Place } from "../../donnees/certificat";
 import { aCote, nomDe } from "../../donnees/chemins";
 import { ajouter } from "../../donnees/lot";
@@ -240,11 +240,16 @@ export default function SignerCertificat() {
   const [trace, setTrace] = useState<Trace | null>(null);
   const [manuscrite, setManuscrite] = useState(true);
   const [horodatage, setHorodatage] = useState(false);
+  const [certifier, setCertifier] = useState(false);
+  const [niveau, setNiveau] = useState<1 | 2 | 3>(2);
+  const [dejaSigne, setDejaSigne] = useState(false);
   const [enCours, setEnCours] = useState(false);
   const [cree, setCree] = useState<Cree | null>(null);
   const lot = useLot();
   const premier = fichiers[0] ?? null;
   const plusieurs = fichiers.length > 1;
+  // Une certification n'est que la première signature : pas sur un PDF déjà signé (en lot, chaque PDF le dit).
+  const certificationPossible = !(dejaSigne && !plusieurs);
 
   useFichiersRecus("certificat", (recus) => setFichiers(ajouter([], recus)));
   // Les certificats de l'ordinateur (1.1.0) : la première fois, ils sont proposés s'il y en a.
@@ -274,6 +279,7 @@ export default function SignerCertificat() {
         if (!actuel) return;
         const vides = formulaire.champs.filter((c) => c.sorte === "signature" && !c.signe).map((c) => c.nom);
         setChamps(vides);
+        setDejaSigne(formulaire.champs.some((c) => c.sorte === "signature" && c.signe));
         setChamp(vides[0] ?? null);
         setMode((avant) => (vides.length > 0 ? "champ" : avant === "champ" ? "visible" : avant));
       },
@@ -345,22 +351,24 @@ export default function SignerCertificat() {
     trace: manuscrite ? trace : null,
     dateAffichee: dateAffichee(new Date()),
     horodatage,
+    certification: certifier && certificationPossible ? niveau : null,
   });
 
   async function signer() {
     const choisi = certificat();
     if (!choisi || !premier) return;
+    const certifie = certifier && certificationPossible;
     if (plusieurs) {
-      void lot.lancer(fichiers, (dossier) => signerLot(fichiers, choisi, options(), dossier), (fait) => ({ titre: t.lot(fait.crees.length) }));
+      void lot.lancer(fichiers, (dossier) => signerLot(fichiers, choisi, options(), dossier), (fait) => ({ titre: (certifie ? t.lotCertifie : t.lot)(fait.crees.length) }));
       return;
     }
-    const sortie = await save({ defaultPath: aCote(premier, nomSigne(nomDe(premier))), filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
+    const sortie = await save({ defaultPath: aCote(premier, (certifie ? nomCertifie : nomSigne)(nomDe(premier))), filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
     if (!sortie) return;
     setEnCours(true);
     setCree(null);
     try {
       await signerAvecCertificat(premier, sortie, choisi, options());
-      setCree({ titre: t.signe, chemin: sortie, details: [horodatage ? t.signeHorodate : t.signeDetail] });
+      setCree({ titre: certifie ? t.certifie : t.signe, chemin: sortie, details: [certifie ? t.certifieDetail : horodatage ? t.signeHorodate : t.signeDetail] });
     } catch (e) {
       signalerErreur(e);
     } finally {
@@ -371,7 +379,7 @@ export default function SignerCertificat() {
   const raison = !infos ? (source === "systeme" ? t.raisons.systeme : t.raisons.certificat) : infos.expire ? t.raisons.expire : infos.pasEncoreValable ? t.raisons.pasEncore : mode === "champ" && !champ ? t.raisons.champ : null;
   const pagePreview = derniere ? Math.max(0, formats.length - 1) : 0;
   const nomSignataire = infos?.nom ?? t.signataire;
-  const details = [t.apercu, nomSignataire, t.apercuDate(dateAffichee(new Date())), ...(motif.trim() ? [t.apercuMotif(motif.trim())] : []), ...(lieu.trim() ? [t.apercuLieu(lieu.trim())] : [])];
+  const details = [certifier && certificationPossible ? t.apercuCertifie : t.apercu, nomSignataire, t.apercuDate(dateAffichee(new Date())), ...(motif.trim() ? [t.apercuMotif(motif.trim())] : []), ...(lieu.trim() ? [t.apercuLieu(lieu.trim())] : [])];
 
   return (
     <Stack gap="md" maw={980}>
@@ -505,6 +513,29 @@ export default function SignerCertificat() {
                 <TextInput label={t.motif} placeholder={t.motifExemple} value={motif} onChange={(e) => setMotif(e.currentTarget.value)} />
                 <TextInput label={t.lieu} placeholder={t.lieuExemple} value={lieu} onChange={(e) => setLieu(e.currentTarget.value)} />
                 <Switch label={t.horodatage} description={t.horodatageAide} checked={horodatage} onChange={(e) => setHorodatage(e.currentTarget.checked)} data-horodatage />
+                <Switch
+                  label={t.certifier}
+                  description={certificationPossible ? t.certifierAide : t.certifierDejaSigne}
+                  disabled={!certificationPossible}
+                  checked={certifier && certificationPossible}
+                  onChange={(e) => setCertifier(e.currentTarget.checked)}
+                  data-certifier
+                />
+                {certifier && certificationPossible && (
+                  <Select
+                    label={t.permis}
+                    description={t.niveauxAide[niveau]}
+                    value={String(niveau)}
+                    onChange={(valeur) => valeur && setNiveau(Number(valeur) as 1 | 2 | 3)}
+                    data={[
+                      { value: "1", label: t.niveaux[1] },
+                      { value: "2", label: t.niveaux[2] },
+                      { value: "3", label: t.niveaux[3] },
+                    ]}
+                    allowDeselect={false}
+                    data-niveau-certification
+                  />
+                )}
               </Stack>
               {mode === "visible" && premier && formats.length > 0 && (
                 <PlacementSignature
