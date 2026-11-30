@@ -46,6 +46,7 @@ pub mod operations;
 mod outlook;
 mod ouverture;
 mod pdf;
+mod pdf_en_excel;
 mod pdf_en_texte;
 mod pdf_en_word;
 mod pdfa;
@@ -63,6 +64,7 @@ mod services;
 mod signatures;
 mod texte;
 mod volume;
+mod xlsx;
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
@@ -308,6 +310,7 @@ pub fn run() {
             commandes::pdf_en_word,
             commandes::reconnaitre_texte,
             commandes::pdf_en_texte,
+            commandes::pdf_en_excel,
             commandes::semble_numerise,
             commandes::reconnaitre_lecture,
             commandes::enregistrer_lecture,

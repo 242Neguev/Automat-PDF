@@ -968,6 +968,13 @@ export const officeEnPdf = (fichiers: string[], dossier: string) => invoke<Conve
 export const pdfEnWord = (fichiers: string[], dossier: string) => invoke<Conversions>("pdf_en_word", { fichiers, dossier });
 /** Le texte de PDF dans des fichiers texte (« nom.txt ») ; celui des pages numérisées est reconnu si demandé (progression-conversion). */
 export const pdfEnTexte = (fichiers: string[], dossier: string, reconnaitre: boolean) => invoke<Conversions>("pdf_en_texte", { fichiers, dossier, reconnaitre });
+/** PDF en Excel : une feuille par page, ou toutes les pages sur une seule ; le texte des pages numérisées reconnu si demandé. */
+export interface OptionsExcel {
+  uneFeuille: boolean;
+  reconnaitre: boolean;
+}
+/** Les tableaux de PDF dans des classeurs Excel (« nom.xlsx ») ; avancement par l'événement « progression-conversion ». */
+export const pdfEnExcel = (fichiers: string[], dossier: string, options: OptionsExcel) => invoke<Conversions>("pdf_en_excel", { fichiers, dossier, options });
 /** PDF numérisés rendus cherchables (OCR, moteur du système) : chacun devient « … - texte reconnu.pdf » dans `dossier`. */
 export const reconnaitreTexte = (fichiers: string[], dossier: string) => invoke<Conversions>("reconnaitre_texte", { fichiers, dossier });
 /** Le PDF semble-t-il numérisé (aucun texte sur ses premières pages) ? */

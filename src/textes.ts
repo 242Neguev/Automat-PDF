@@ -648,13 +648,19 @@ export const textes = {
       titre: "Office en PDF",
       description: "Word, Excel, PowerPoint",
       sousTitre: "Convertir des documents Word, des classeurs Excel et des présentations PowerPoint en PDF.",
-      motsCles: "word excel powerpoint docx xlsx pptx doc xls ppt document classeur présentation convertir transformer",
+      motsCles: "word excel powerpoint docx xlsx pptx doc xls ppt document classeur présentation convertir transformer, word en pdf, excel en pdf, powerpoint en pdf",
     },
     pdfEnWord: {
       titre: "PDF en Word",
       description: "Document modifiable",
       sousTitre: "Convertir des PDF en documents Word modifiables (.docx), avec ou sans Microsoft Word.",
       motsCles: "word docx modifier modifiable éditer retoucher convertir transformer texte",
+    },
+    pdfEnExcel: {
+      titre: "PDF en Excel",
+      description: "Tableaux en classeur (.xlsx)",
+      sousTitre: "Retrouver les tableaux de PDF et les enregistrer dans des classeurs Excel, sans Excel : montants, pourcentages et dates deviennent de vrais nombres.",
+      motsCles: "excel xlsx classeur classeurs tableur feuille calcul tableau tableaux colonnes lignes chiffres montants relevé relevés bancaire extraire exporter convertir transformer calc numbers, pdf en xlsx",
     },
     pdfEnTexte: {
       titre: "PDF en texte",
@@ -1630,6 +1636,18 @@ export const textes = {
       echecs: (n: number) => `${n} PDF sans fichier texte :`,
       progression: (fichier: number, fichiers: number, page: number, pages: number) =>
         fichiers > 1 ? `Fichier ${fichier} sur ${fichiers} · reconnaissance du texte, page ${page} sur ${pages}` : `Reconnaissance du texte : page ${page} sur ${pages}`,
+    },
+    excel: {
+      deposer: "Glissez vos PDF ici",
+      deposerDetail: "Chacun deviendra un classeur Excel (.xlsx).",
+      aide: "Chaque ligne du PDF donne une ligne de la feuille ; les colonnes des tableaux sont retrouvées d'après la place du texte. Montants, pourcentages et dates deviennent de vrais nombres et de vraies dates : on peut les additionner, les trier. Excel n'est pas nécessaire, et les PDF ne sont pas modifiés. Relisez le classeur obtenu.",
+      uneFeuille: "Toutes les pages sur une seule feuille",
+      uneFeuilleAide: "Sinon, une feuille par page (« Page 1 », « Page 2 »…). Une seule feuille convient à un relevé de plusieurs pages.",
+      bouton: "Enregistrer en Excel…",
+      choisirDossier: "Dossier où enregistrer les classeurs Excel",
+      cree: (n: number) => `${n} classeur${n > 1 ? "s" : ""} Excel enregistré${n > 1 ? "s" : ""}`,
+      aucun: "Aucun classeur n'a été enregistré",
+      echecs: (n: number) => `${n} PDF sans classeur :`,
     },
     images: {
       deposer: "Glissez vos PDF ici",

@@ -799,6 +799,30 @@ pub async fn pdf_en_texte<R: tauri::Runtime>(
     .await
 }
 
+/// Les tableaux de PDF dans des classeurs Excel (« nom.xlsx ») : une feuille par page, ou une
+/// seule (`options`) ; le texte des pages numérisées est reconnu si demandé. L'avancement est
+/// annoncé par l'événement `progression-conversion` : fichiers faits, fichiers, pages lues du
+/// fichier en cours, ses pages à lire.
+#[tauri::command]
+pub async fn pdf_en_excel<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    dossier: String,
+    options: crate::pdf_en_excel::OptionsExcel,
+) -> Result<Conversions, Erreur> {
+    en_arriere_plan(move || {
+        crate::pdf_en_excel::pdf_en_excel(
+            &fichiers,
+            &dossier,
+            options,
+            |fait, total, page, pages| {
+                let _ = app.emit("progression-conversion", (fait, total, page, pages));
+            },
+        )
+    })
+    .await
+}
+
 /// PDF numérisés rendus cherchables (OCR, moteur du système) : chacun devient « … - texte
 /// reconnu.pdf » dans `dossier`. L'avancement est annoncé par l'événement `progression-conversion` :
 /// fichiers faits, fichiers, pages lues du fichier en cours, ses pages à lire.

@@ -255,6 +255,22 @@ pub fn textes_reconnus(
     pages: &[usize],
     avancement: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<Vec<(usize, String)>, Erreur> {
+    let textes = texte::textes(avec_texte_reconnu(octets, nom, pages, avancement)?, nom)?;
+    Ok(pages
+        .iter()
+        .map(|&page| (page, textes.get(page).cloned().unwrap_or_default()))
+        .collect())
+}
+
+/// Une copie du PDF, en mémoire, avec le texte reconnu des pages données (à partir de 0) posé,
+/// invisible, sur leur image : elle se lit comme un PDF ordinaire (PDF en texte, PDF en Excel). Le
+/// PDF lui-même ne change pas. `avancement(pages lues, pages à lire)`.
+pub fn avec_texte_reconnu(
+    octets: &Arc<Vec<u8>>,
+    nom: &str,
+    pages: &[usize],
+    avancement: &(dyn Fn(usize, usize) + Sync),
+) -> Result<Arc<Vec<u8>>, Erreur> {
     disponible()?;
     let lues = lire_pages(octets, nom, pages, avancement)?;
     let mut document = pdf::charger(octets, nom)?;
@@ -264,11 +280,7 @@ pub fn textes_reconnus(
             poser(&mut document, id, lignes)?;
         }
     }
-    let textes = texte::textes(Arc::new(pdf::ecrire(document)?), nom)?;
-    Ok(pages
-        .iter()
-        .map(|&page| (page, textes.get(page).cloned().unwrap_or_default()))
-        .collect())
+    Ok(Arc::new(pdf::ecrire(document)?))
 }
 
 /// PDF numérisés rendus cherchables : chacun devient « … - texte reconnu.pdf » dans `dossier`.

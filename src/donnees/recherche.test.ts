@@ -6,7 +6,7 @@ type Outil = keyof typeof textes.outils;
 const OUTILS = Object.keys(textes.outils) as Outil[];
 const texte = (cle: Outil) => {
   const { titre, description, motsCles } = textes.outils[cle];
-  return `${titre} ${description} ${motsCles}`;
+  return `${titre} · ${description} · ${motsCles}`;
 };
 const trouver = (recherche: string) => chercher(recherche, OUTILS, texte);
 
@@ -32,7 +32,7 @@ describe("recherche d'une tâche", () => {
     expect(trouver("auteur du pdf")).toEqual(["informationsCachees"]);
     expect(trouver("métadonnées")).toEqual(["informationsCachees"]);
     expect(trouver("supprimer l'auteur du pdf")).toEqual(["informationsCachees"]);
-    expect(trouver("excel")).toEqual(["officeEnPdf"]);
+    expect(trouver("excel")).toEqual(["officeEnPdf", "pdfEnExcel"]);
     expect(trouver("recto verso")).toEqual(["intercaler"]);
     expect(trouver("ajouter une page blanche")).toEqual(["organiser"]);
     expect(trouver("insérer une page vierge")).toEqual(["organiser"]);
@@ -83,6 +83,16 @@ describe("recherche d'une tâche", () => {
     expect(trouver("pdf en texte")).toContain("pdfEnTexte");
     expect(trouver("pdf en texte")).not.toContain("rechercher");
     expect(trouver("cacher un nom")).toEqual(["caviarder"]);
+  });
+
+  it("distingue PDF en Excel d'Office en PDF par l'ordre des mots", () => {
+    for (const recherche of ["pdf en excel", "convertir un pdf en excel", "pdf vers xlsx", "relevé bancaire en tableur", "extraire un tableau", "pdf vers excel"]) {
+      expect(trouver(recherche)?.[0], recherche).toBe("pdfEnExcel");
+    }
+    for (const recherche of ["excel en pdf", "word en pdf", "convertir un classeur excel en pdf"]) {
+      expect(trouver(recherche), recherche).toEqual(["officeEnPdf"]);
+    }
+    expect(trouver("pdf en word")).toEqual(["pdfEnWord"]);
   });
 
   it("accepte un début de mot et un pluriel", () => {

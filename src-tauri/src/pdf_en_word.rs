@@ -35,10 +35,10 @@ const DPI_PAGE: u32 = 150;
 
 /// Un morceau de ligne écrit d'un seul tenant, entre deux grands blancs (colonnes d'un tableau).
 #[derive(Debug, Clone)]
-struct Segment {
-    debut: f64,
-    fin: f64,
-    morceaux: Vec<(String, Style)>,
+pub(crate) struct Segment {
+    pub(crate) debut: f64,
+    pub(crate) fin: f64,
+    pub(crate) morceaux: Vec<(String, Style)>,
 }
 
 impl Segment {
@@ -76,7 +76,7 @@ impl Segment {
         }
     }
 
-    fn texte(&self) -> String {
+    pub(crate) fn texte(&self) -> String {
         self.morceaux
             .iter()
             .map(|(texte, _)| texte.as_str())
@@ -85,12 +85,12 @@ impl Segment {
 }
 
 #[derive(Debug, Clone)]
-struct Ligne {
+pub(crate) struct Ligne {
     /// Ligne de base, vers le bas.
-    base: f64,
+    pub(crate) base: f64,
     /// Plus grande taille de police de la ligne.
-    taille: f64,
-    segments: Vec<Segment>,
+    pub(crate) taille: f64,
+    pub(crate) segments: Vec<Segment>,
     /// Fin du premier mot : aurait-il tenu au bout de la ligne précédente ?
     fin_premier_mot: f64,
 }
@@ -437,7 +437,7 @@ fn ligne_de(glyphes: &[Glyphe<'_>], coupures: &BTreeSet<usize>) -> Option<Ligne>
 
 /// Les lignes de texte, de haut en bas : les caractères dont la ligne de base est la même, coupés
 /// en colonnes aux grands blancs et aux colonnes alignées d'un tableau.
-fn lignes(mut caracteres: Vec<&Caractere>) -> Vec<Ligne> {
+pub(crate) fn lignes(mut caracteres: Vec<&Caractere>) -> Vec<Ligne> {
     caracteres.sort_by(|a, b| a.ligne.total_cmp(&b.ligne));
     let mut groupes: Vec<Vec<&Caractere>> = Vec::new();
     for caractere in caracteres {

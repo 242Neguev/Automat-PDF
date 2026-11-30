@@ -122,7 +122,7 @@ fn emu(points: f64) -> i64 {
 }
 
 /// Texte sûr dans un fichier XML : caractères réservés échappés, caractères de contrôle retirés.
-fn echapper(texte: &str) -> String {
+pub(crate) fn echapper(texte: &str) -> String {
     let mut sur = String::with_capacity(texte.len());
     for c in texte.chars() {
         match c {

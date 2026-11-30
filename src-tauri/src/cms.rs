@@ -260,7 +260,7 @@ fn texte(tlv: &Tlv) -> Option<String> {
 // ------------------------------------------------------------------------------- Dates
 
 /// Jours depuis le 1er janvier 1970 (calendrier grégorien).
-fn jours_depuis_1970(annee: i64, mois: i64, jour: i64) -> i64 {
+pub(crate) fn jours_depuis_1970(annee: i64, mois: i64, jour: i64) -> i64 {
     let a = if mois <= 2 { annee - 1 } else { annee };
     let ere = a.div_euclid(400);
     let annee_de_l_ere = a - ere * 400;

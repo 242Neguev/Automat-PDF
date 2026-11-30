@@ -74,6 +74,8 @@ pub enum Images {
     Places,
     /// Dans leur définition d'origine (Enregistrer l'image, Extraire les images).
     Origine,
+    /// Aucune : le texte seul (PDF en Excel).
+    Aucune,
 }
 
 /// Une page : son format affiché (points), ses caractères et ses images.
@@ -237,7 +239,7 @@ impl<'a> Device<'a> for Releve<'_> {
 
     fn draw_glyph_run(&mut self, suite: &GlyphRun<'_, 'a>, props: DrawProps<'a>, mode: &DrawMode) {
         // Les images seules : le texte n'est pas relevé.
-        if self.images != Images::Affichees {
+        if !matches!(self.images, Images::Affichees | Images::Aucune) {
             return;
         }
         let invisible = matches!(mode, DrawMode::Invisible);
@@ -252,6 +254,9 @@ impl<'a> Device<'a> for Releve<'_> {
     }
 
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        if self.images == Images::Aucune {
+            return;
+        }
         let transform = props.transform;
         // Les pochoirs (masques d'une couleur) ne sont pas des illustrations.
         let Image::Raster(image) = image else {
@@ -281,7 +286,7 @@ impl<'a> Device<'a> for Releve<'_> {
         };
         let cle = image.cache_key();
         let (octets, format) = match self.images {
-            Images::Places => (
+            Images::Places | Images::Aucune => (
                 Arc::new(Vec::new()),
                 if jpeg_tel_quel(&image) {
                     Format::Jpeg
@@ -458,7 +463,7 @@ pub fn lire(octets: Arc<Vec<u8>>, nom: &str) -> Result<Vec<Page>, Erreur> {
 }
 
 /// Les pages choisies (`None` : toutes), dans l'ordre donné : leurs images, comme `images` le dit,
-/// et leurs caractères pour PDF en Word.
+/// et leurs caractères (PDF en Word, PDF en Excel).
 pub fn relever(
     octets: Arc<Vec<u8>>,
     nom: &str,
@@ -497,7 +502,7 @@ pub fn relever_une_a_une(
         )));
     }
     // Les noms des polices ne servent qu'au texte.
-    let par_defaut = if images == Images::Affichees {
+    let par_defaut = if matches!(images, Images::Affichees | Images::Aucune) {
         polices_par_defaut(&octets, nom, toutes.len())
     } else {
         let arial = Arc::new(police_nommee("Arial"));

@@ -14,6 +14,7 @@ import {
   IconFileTypeDocx,
   IconFileTypePdf,
   IconFileTypeTxt,
+  IconFileTypeXls,
   IconFolderSearch,
   IconLayersIntersect,
   IconLayoutColumns,
@@ -42,6 +43,7 @@ import ExtraireImages from "./pages/convertir/ExtraireImages";
 import Numeriser from "./pages/convertir/Numeriser";
 import OfficeEnPdf from "./pages/convertir/OfficeEnPdf";
 import PdfA from "./pages/convertir/PdfA";
+import PdfEnExcel from "./pages/convertir/PdfEnExcel";
 import PdfEnTexte from "./pages/convertir/PdfEnTexte";
 import PdfEnWord from "./pages/convertir/PdfEnWord";
 import ReconnaitreTexte from "./pages/convertir/ReconnaitreTexte";
@@ -140,6 +142,7 @@ export const GROUPES: Groupe[] = [
       { cle: "extraireImages", icone: IconPhotoDown, page: ExtraireImages, accepte: ["pdf"] },
       { cle: "officeEnPdf", icone: IconFileTypePdf, page: OfficeEnPdf, accepte: ["office"] },
       { cle: "pdfEnWord", icone: IconFileTypeDocx, page: PdfEnWord, accepte: ["pdf"] },
+      { cle: "pdfEnExcel", icone: IconFileTypeXls, page: PdfEnExcel, accepte: ["pdf"] },
       { cle: "pdfEnTexte", icone: IconFileTypeTxt, page: PdfEnTexte, accepte: ["pdf"] },
       { cle: "numeriser", icone: IconScan, page: Numeriser, accepte: [] },
       { cle: "ocr", icone: IconTextScan2, page: ReconnaitreTexte, accepte: ["pdf"] },
@@ -165,5 +168,5 @@ export const GROUPE_DE = Object.fromEntries(GROUPES.flatMap((groupe) => groupe.o
 /** Ce qui décrit un outil pour la recherche : son titre, sa description et ses mots-clés. */
 export function texteDe(definition: DefinitionOutil): string {
   const { titre, description, motsCles } = textes.outils[definition.cle];
-  return `${titre} ${description} ${motsCles}`;
+  return `${titre} · ${description} · ${motsCles}`;
 }
