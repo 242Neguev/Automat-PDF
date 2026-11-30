@@ -557,6 +557,89 @@ pub async fn compresser_pdf(
     en_arriere_plan(move || operations::compresser_pdf(&chemin, niveau, &sortie)).await
 }
 
+/// Traitement par lot : compresse chaque PDF dans `dossier`. L'avancement est annoncé par
+/// l'événement `progression-conversion` (PDF faits, PDF en tout), comme pour les conversions.
+#[tauri::command]
+pub async fn compresser_lot<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    niveau: Niveau,
+    dossier: String,
+) -> Result<crate::lot::LotCompression, Erreur> {
+    en_arriere_plan(move || {
+        crate::lot::compresser(&fichiers, niveau, &dossier, &|fait, total| {
+            let _ = app.emit("progression-conversion", (fait, total));
+        })
+    })
+    .await
+}
+
+/// Traitement par lot : protège chaque PDF par le même mot de passe, dans `dossier`.
+#[tauri::command]
+pub async fn proteger_lot<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    options: OptionsProtection,
+    dossier: String,
+) -> Result<crate::office::Conversions, Erreur> {
+    en_arriere_plan(move || {
+        crate::lot::proteger(&fichiers, &options, &dossier, &|fait, total| {
+            let _ = app.emit("progression-conversion", (fait, total));
+        })
+    })
+    .await
+}
+
+/// Traitement par lot : retire le mot de passe de chaque PDF qui s'ouvre avec `mot_de_passe`.
+#[tauri::command]
+pub async fn deverrouiller_lot<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    mot_de_passe: String,
+    dossier: String,
+) -> Result<crate::office::Conversions, Erreur> {
+    en_arriere_plan(move || {
+        crate::lot::deverrouiller(&fichiers, &mot_de_passe, &dossier, &|fait, total| {
+            let _ = app.emit("progression-conversion", (fait, total));
+        })
+    })
+    .await
+}
+
+/// Traitement par lot : en-tête, pied de page, tampon ou filigrane sur chaque PDF, les pages
+/// choisies par `regle` ; les numéros Bates se suivent d'un PDF au suivant.
+#[tauri::command]
+pub async fn marquer_lot<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    options: OptionsMarques,
+    regle: crate::lot::ReglePages,
+    dossier: String,
+) -> Result<crate::lot::LotMarques, Erreur> {
+    en_arriere_plan(move || {
+        crate::lot::marquer(&fichiers, &options, &regle, &dossier, &|fait, total| {
+            let _ = app.emit("progression-conversion", (fait, total));
+        })
+    })
+    .await
+}
+
+/// Traitement par lot : une copie PDF/A de chaque PDF, dans `dossier`.
+#[tauri::command]
+pub async fn pdfa_lot<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    options: crate::pdfa::OptionsPdfa,
+    dossier: String,
+) -> Result<crate::lot::LotPdfa, Erreur> {
+    en_arriere_plan(move || {
+        crate::lot::pdfa(&fichiers, options, &dossier, &|fait, total| {
+            let _ = app.emit("progression-conversion", (fait, total));
+        })
+    })
+    .await
+}
+
 /// Texte de chaque page, pour y repérer à qui elle appartient.
 #[tauri::command]
 pub async fn textes_pdf(chemin: String) -> Result<Vec<String>, Erreur> {

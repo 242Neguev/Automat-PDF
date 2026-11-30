@@ -583,6 +583,15 @@ html[data-fenetre="verre"][data-mantine-color-scheme="light"] {
   background: rgba(255, 210, 0, 0.5);
   color: inherit;
 }
+
+/* Traitement par lot : la liste des PDF, une ligne chacun. */
+.ligne-lot {
+  padding: 2px 4px 2px 8px;
+  border-radius: var(--mantine-radius-sm);
+}
+.ligne-lot:hover {
+  background-color: var(--automat-survol-fond);
+}
 .colonne-vignettes {
   width: 128px;
   flex-shrink: 0;

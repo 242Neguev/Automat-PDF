@@ -14,13 +14,15 @@ interface PropsDepot {
   icone?: Icone;
   enCours?: boolean;
   onChoisir: () => void;
+  /** Un second choix, plus discret, sous le bouton (« Choisir un dossier… »). */
+  secondaire?: { libelle: string; icone?: Icone; onChoisir: () => void };
 }
 
 /**
  * Grande zone en pointillés, là où l'on n'a encore rien choisi : on y glisse ses fichiers (la
  * fenêtre entière les accepte), ou l'on clique pour les choisir.
  */
-export function ZoneDepot({ invite, detail, bouton, icone: Icone = IconUpload, enCours, onChoisir }: PropsDepot) {
+export function ZoneDepot({ invite, detail, bouton, icone: Icone = IconUpload, enCours, onChoisir, secondaire }: PropsDepot) {
   return (
     <Paper withBorder p="xl" radius="md" className="zone-depot" onClick={() => !enCours && onChoisir()} data-zone-depot>
       <Stack align="center" gap={6}>
@@ -48,6 +50,21 @@ export function ZoneDepot({ invite, detail, bouton, icone: Icone = IconUpload, e
         >
           {bouton}
         </Button>
+        {secondaire && (
+          <Button
+            variant="subtle"
+            size="xs"
+            leftSection={secondaire.icone ? <secondaire.icone size={16} /> : undefined}
+            disabled={enCours}
+            onClick={(evenement) => {
+              evenement.stopPropagation();
+              secondaire.onChoisir();
+            }}
+            data-choix-secondaire
+          >
+            {secondaire.libelle}
+          </Button>
+        )}
       </Stack>
     </Paper>
   );

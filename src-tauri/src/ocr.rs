@@ -6,8 +6,7 @@
 //! devient cherchable et son texte se copie, dans Automat-PDF (recherche, Séparer par personne, PDF
 //! en Word, Masquer, Corriger) comme dans les autres lecteurs de PDF. L'image ne change pas.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -284,7 +283,7 @@ pub fn reconnaitre_fichiers(
     std::fs::create_dir_all(dossier).map_err(|erreur| {
         Erreur::simple(format!("Impossible d'écrire dans « {dossier} » : {erreur}"))
     })?;
-    let cibles = cibles(fichiers, Path::new(dossier));
+    let cibles = fichiers::cibles(fichiers, Path::new(dossier), " - texte reconnu");
     let mut resultat = Conversions::default();
     for (rang, (source, cible)) in fichiers.iter().zip(cibles).enumerate() {
         avancement(rang, fichiers.len(), 0, 0);
@@ -307,30 +306,6 @@ pub fn reconnaitre_fichiers(
     }
     avancement(fichiers.len(), fichiers.len(), 0, 0);
     Ok(resultat)
-}
-
-/// « nom - texte reconnu.pdf » dans le dossier, sans écraser un fichier qui existe ni deux fois le
-/// même nom.
-fn cibles(sources: &[String], dossier: &Path) -> Vec<PathBuf> {
-    let mut pris = HashSet::new();
-    sources
-        .iter()
-        .map(|source| {
-            let base = Path::new(source)
-                .file_stem()
-                .map(|nom| nom.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "document".into());
-            (1..)
-                .map(|n| match n {
-                    1 => dossier.join(format!("{base} - texte reconnu.pdf")),
-                    _ => dossier.join(format!("{base} - texte reconnu ({n}).pdf")),
-                })
-                .find(|chemin| {
-                    !chemin.exists() && pris.insert(chemin.to_string_lossy().to_lowercase())
-                })
-                .unwrap_or_default()
-        })
-        .collect()
 }
 
 /// Les mots d'une ligne de texte, avec leur place dans la chaîne en unités UTF-16 (début, longueur),
@@ -693,13 +668,14 @@ mod tests {
         std::fs::create_dir_all(&dossier).unwrap();
         let existant = dossier.join("Scan - texte reconnu.pdf");
         std::fs::write(&existant, b"x").unwrap();
-        let cibles = cibles(
+        let cibles = fichiers::cibles(
             &[
                 "/a/Scan.pdf".into(),
                 "/b/Scan.pdf".into(),
                 "/c/Lettre.pdf".into(),
             ],
             &dossier,
+            " - texte reconnu",
         );
         let noms: Vec<String> = cibles
             .iter()

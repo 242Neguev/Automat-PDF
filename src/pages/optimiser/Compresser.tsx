@@ -1,56 +1,69 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Paper, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { IconArrowsMinimize } from "@tabler/icons-react";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { compresserPdf, tailleFichier } from "../../coeur";
+import { save } from "@tauri-apps/plugin-dialog";
+import { compresserLot, compresserPdf, tailleFichier } from "../../coeur";
 import { aCote, nomDe } from "../../donnees/chemins";
+import { ajouter } from "../../donnees/lot";
 import { formaterTaille } from "../../donnees/tailles";
 import { textes } from "../../textes";
 import Action from "../commun/Action";
 import BarreAction from "../commun/BarreAction";
+import ChoixPdf from "../commun/ChoixPdf";
+import { SuiviLot, useLot } from "../commun/Lot";
 import { useFichiersRecus } from "../commun/reception";
 import Resultat, { type Cree } from "../commun/Resultat";
 import { signalerErreur } from "../commun/signalerErreur";
-import { ZoneFichier } from "../commun/ZoneFichier";
 
 const t = textes.compression;
+const tl = textes.lot.compresser;
 type Niveau = "legere" | "moyenne" | "forte";
 
-/** Compresser : un PDF plus léger (images réduites, doublons retirés), à la qualité choisie. */
+/** La part gagnée, en pour cent. */
+const gain = (avant: number, apres: number) => Math.round((1 - apres / Math.max(1, avant)) * 100);
+
+/**
+ * Compresser : un PDF plus léger (images réduites, doublons retirés), à la qualité choisie ; ou
+ * plusieurs, chacun compressé de même dans un dossier choisi (traitement par lot).
+ */
 export default function Compresser() {
-  const [source, setSource] = useState<{ chemin: string; nom: string; taille: number } | null>(null);
+  const [fichiers, setFichiers] = useState<string[]>([]);
+  const [taille, setTaille] = useState<number | null>(null);
   const [niveau, setNiveau] = useState<Niveau>("moyenne");
   const [enCours, setEnCours] = useState(false);
   const [cree, setCree] = useState<Cree | null>(null);
+  const lot = useLot();
+  const seul = fichiers.length === 1 ? fichiers[0] : null;
 
-  async function choisir() {
-    const chemin = await open({ multiple: false, directory: false, filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
-    if (typeof chemin === "string") await ouvrir(chemin);
-  }
+  // Un seul PDF : sa taille, pour comparer.
+  useEffect(() => {
+    setTaille(null);
+    setCree(null);
+    if (!seul) return;
+    let actuel = true;
+    tailleFichier(seul).then(
+      (octets) => actuel && setTaille(octets),
+      (e) => actuel && signalerErreur(e),
+    );
+    return () => {
+      actuel = false;
+    };
+  }, [seul]);
 
-  async function ouvrir(chemin: string) {
-    try {
-      setSource({ chemin, nom: nomDe(chemin), taille: await tailleFichier(chemin) });
-      setCree(null);
-    } catch (e) {
-      signalerErreur(e);
-    }
-  }
-  useFichiersRecus("compresser", (fichiers) => void ouvrir(fichiers[0]));
+  useFichiersRecus("compresser", (recus) => setFichiers(ajouter([], recus)));
 
   async function compresser() {
-    if (!source) return;
-    const sortie = await save({ defaultPath: aCote(source.chemin, t.nomFichier(source.nom.replace(/\.pdf$/i, ""))), filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
+    if (!seul) return;
+    const sortie = await save({ defaultPath: aCote(seul, t.nomFichier(nomDe(seul).replace(/\.pdf$/i, ""))), filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
     if (!sortie) return;
     setEnCours(true);
     setCree(null);
     try {
-      const bilan = await compresserPdf(source.chemin, niveau, sortie);
-      const gain = Math.round((1 - bilan.apres / Math.max(1, bilan.avant)) * 100);
+      const bilan = await compresserPdf(seul, niveau, sortie);
       setCree({
         titre: t.cree,
         chemin: sortie,
-        details: [bilan.apres < bilan.avant ? t.resultat(formaterTaille(bilan.avant), formaterTaille(bilan.apres), gain, bilan.images) : t.dejaCompact],
+        details: [bilan.apres < bilan.avant ? t.resultat(formaterTaille(bilan.avant), formaterTaille(bilan.apres), gain(bilan.avant, bilan.apres), bilan.images) : t.dejaCompact],
       });
     } catch (e) {
       signalerErreur(e);
@@ -59,16 +72,22 @@ export default function Compresser() {
     }
   }
 
+  function compresserTout() {
+    void lot.lancer(
+      fichiers,
+      (dossier) => compresserLot(fichiers, niveau, dossier),
+      (fait) => ({
+        titre: tl.cree(fait.crees.length),
+        details: fait.crees.length === 0 ? [] : [fait.apres < fait.avant ? tl.resultat(formaterTaille(fait.avant), formaterTaille(fait.apres), gain(fait.avant, fait.apres)) : tl.dejaCompacts],
+      }),
+    );
+  }
+
+  const plusieurs = fichiers.length > 1;
   return (
     <Stack gap="md" maw={720}>
-      <ZoneFichier
-        fichier={source ? { nom: source.nom, details: formaterTaille(source.taille) } : null}
-        invite={textes.depot.pdf}
-        bouton={t.choisir}
-        changer={t.autre}
-        onChoisir={() => void choisir()}
-      />
-      {source && (
+      <ChoixPdf fichiers={fichiers} onFichiers={setFichiers} details={taille !== null ? formaterTaille(taille) : undefined} bouton={t.choisir} changer={t.autre} />
+      {fichiers.length > 0 && (
         <Paper withBorder p="md">
           <Stack gap="sm">
             <Title order={5}>{t.niveau}</Title>
@@ -77,14 +96,14 @@ export default function Compresser() {
               {t.niveauxAide[niveau]}
             </Text>
             <BarreAction>
-              <Action icone={IconArrowsMinimize} enCours={enCours} onClick={() => void compresser()}>
-                {t.compresser}
+              <Action icone={IconArrowsMinimize} enCours={plusieurs ? lot.enCours : enCours} onClick={() => (plusieurs ? compresserTout() : void compresser())}>
+                {plusieurs ? tl.action(fichiers.length) : t.compresser}
               </Action>
             </BarreAction>
           </Stack>
         </Paper>
       )}
-      <Resultat cree={cree} onFermer={() => setCree(null)} />
+      {plusieurs ? <SuiviLot lot={lot} /> : <Resultat cree={cree} onFermer={() => setCree(null)} />}
     </Stack>
   );
 }

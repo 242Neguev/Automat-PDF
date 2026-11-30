@@ -1,22 +1,25 @@
 // Archiver en PDF/A : une copie du PDF au format de l'archivage (PDF/A-2b, ou PDF/A-3b avec ses
 // pièces jointes), après avoir dit ce qui change. L'original n'est pas modifié.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Box, Checkbox, Group, List, Loader, Paper, Stack, Text, ThemeIcon, Title } from "@mantine/core";
 import { IconAlertTriangle, IconArchive, IconCheck, IconPaperclip } from "@tabler/icons-react";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { convertirPdfa, examinerPdfa, type ExamenPdfa } from "../../coeur";
+import { save } from "@tauri-apps/plugin-dialog";
+import { convertirPdfa, examinerPdfa, pdfaLot, type ExamenPdfa } from "../../coeur";
 import { aCote, nomDe } from "../../donnees/chemins";
+import { ajouter } from "../../donnees/lot";
 import { aSurveiller, changements, normeChoisie, type Changement } from "../../donnees/pdfa";
 import { textes } from "../../textes";
 import Action from "../commun/Action";
 import BarreAction from "../commun/BarreAction";
+import ChoixPdf from "../commun/ChoixPdf";
+import { SuiviLot, useLot } from "../commun/Lot";
 import { useFichiersRecus } from "../commun/reception";
 import Resultat, { type Cree } from "../commun/Resultat";
 import { signalerErreur } from "../commun/signalerErreur";
-import { ZoneFichier } from "../commun/ZoneFichier";
 import { designation } from "../organiser/pages";
 
 const t = textes.pdfa;
+const tl = textes.lot.pdfa;
 /** Pièces jointes nommées au plus. */
 const NOMS_MAX = 8;
 
@@ -79,45 +82,54 @@ function Ligne({ changement, onGarder }: { changement: Changement; onGarder: (ga
   );
 }
 
-/** Archiver en PDF/A : voir ce qui change, puis créer la copie. */
+
+/**
+ * Archiver en PDF/A : voir ce qui change, puis créer la copie ; à plusieurs PDF, une copie de
+ * chacun dans un dossier choisi, et le compte rendu de ce qui a changé (traitement par lot).
+ */
 export default function PdfA() {
-  const [source, setSource] = useState<{ chemin: string; nom: string } | null>(null);
+  const [fichiers, setFichiers] = useState<string[]>([]);
   const [examen, setExamen] = useState<ExamenPdfa | null>(null);
   const [garder, setGarder] = useState(false);
   const [lecture, setLecture] = useState(false);
   const [enCours, setEnCours] = useState(false);
   const [cree, setCree] = useState<Cree | null>(null);
+  const lot = useLot();
+  const seul = fichiers.length === 1 ? fichiers[0] : null;
+  const plusieurs = fichiers.length > 1;
 
-  async function choisir() {
-    const chemin = await open({ multiple: false, directory: false, filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
-    if (typeof chemin === "string") await ouvrir(chemin);
-  }
-
-  async function ouvrir(chemin: string) {
-    setSource({ chemin, nom: nomDe(chemin) });
+  // Un seul PDF : ce que la copie changera, dit avant de la créer.
+  useEffect(() => {
     setExamen(null);
     setGarder(false);
     setCree(null);
+    if (!seul) return;
+    let actuel = true;
     setLecture(true);
-    try {
-      setExamen(await examinerPdfa(chemin, { garderPiecesJointes: false }));
-    } catch (e) {
-      setSource(null);
-      signalerErreur(e);
-    } finally {
-      setLecture(false);
-    }
-  }
-  useFichiersRecus("pdfa", (fichiers) => void ouvrir(fichiers[0]));
+    examinerPdfa(seul, { garderPiecesJointes: false })
+      .then(
+        (lu) => actuel && setExamen(lu),
+        (e) => {
+          if (!actuel) return;
+          setFichiers([]);
+          signalerErreur(e);
+        },
+      )
+      .finally(() => actuel && setLecture(false));
+    return () => {
+      actuel = false;
+    };
+  }, [seul]);
+  useFichiersRecus("pdfa", (recus) => setFichiers(ajouter([], recus)));
 
   async function creer() {
-    if (!source || !examen) return;
-    const sortie = await save({ defaultPath: aCote(source.chemin, t.nomFichier(source.nom.replace(/\.pdf$/i, ""))), filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
+    if (!seul || !examen) return;
+    const sortie = await save({ defaultPath: aCote(seul, t.nomFichier(nomDe(seul).replace(/\.pdf$/i, ""))), filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
     if (!sortie) return;
     setEnCours(true);
     setCree(null);
     try {
-      const fait = await convertirPdfa(source.chemin, { garderPiecesJointes: garder }, sortie);
+      const fait = await convertirPdfa(seul, { garderPiecesJointes: garder }, sortie);
       const enImage = fait.pagesEnImage;
       const details = [
         t.fait(fait.norme),
@@ -132,9 +144,24 @@ export default function PdfA() {
     }
   }
 
+  function creerTout() {
+    void lot.lancer(
+      fichiers,
+      (dossier) => pdfaLot(fichiers, { garderPiecesJointes: garder }, dossier),
+      (fait) => {
+        // Ce qu'il faut savoir de chaque PDF : ses pages passées en image, sa signature qui ne vaut plus.
+        const remarques = fait.examens.flatMap(({ rang, examen: fini }) => {
+          const nom = nomDe(fichiers[rang] ?? "");
+          return [...(fini.pagesEnImage.length > 0 ? [tl.enImage(nom, designation(fini.pagesEnImage))] : []), ...(fini.signe ? [tl.signe(nom)] : [])];
+        });
+        return { titre: tl.cree(fait.crees.length), details: remarques.length > 0 ? remarques : undefined, attention: remarques.length > 0 };
+      },
+    );
+  }
+
   return (
     <Stack gap="md" maw={720}>
-      <ZoneFichier fichier={source} invite={textes.depot.pdf} bouton={t.choisir} changer={t.autre} onChoisir={() => void choisir()} />
+      <ChoixPdf fichiers={fichiers} onFichiers={setFichiers} bouton={t.choisir} changer={t.autre} />
 
       {lecture && (
         <Group gap="xs">
@@ -143,7 +170,7 @@ export default function PdfA() {
         </Group>
       )}
 
-      {examen && (
+      {seul && examen && (
         <>
           <Paper withBorder p="md" data-pdfa>
             <Stack gap="sm">
@@ -177,6 +204,27 @@ export default function PdfA() {
             </Action>
           </BarreAction>
           <Resultat cree={cree} onFermer={() => setCree(null)} />
+        </>
+      )}
+
+      {plusieurs && (
+        <>
+          <Paper withBorder p="md" data-pdfa-lot>
+            <Stack gap="sm">
+              <Title order={5}>{tl.titre}</Title>
+              <Text size="sm">{tl.aide}</Text>
+              <Checkbox label={tl.garder} description={tl.garderAide} checked={garder} onChange={(e) => setGarder(e.currentTarget.checked)} data-garder-pieces-lot />
+              <Text size="sm" c="dimmed">
+                {t.fidele}
+              </Text>
+            </Stack>
+          </Paper>
+          <BarreAction>
+            <Action icone={IconArchive} enCours={lot.enCours} onClick={creerTout}>
+              {tl.action(fichiers.length)}
+            </Action>
+          </BarreAction>
+          <SuiviLot lot={lot} />
         </>
       )}
     </Stack>

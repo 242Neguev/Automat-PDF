@@ -485,7 +485,9 @@ pub fn imposer_pdf(
 }
 
 /// L'image du filigrane, s'il en a une (PNG, JPG), lue et décodée.
-fn image_du_filigrane(options: &OptionsMarques) -> Result<Option<images::ImagePdf>, Erreur> {
+pub(crate) fn image_du_filigrane(
+    options: &OptionsMarques,
+) -> Result<Option<images::ImagePdf>, Erreur> {
     match options
         .tampon
         .as_ref()

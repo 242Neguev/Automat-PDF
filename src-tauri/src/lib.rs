@@ -29,6 +29,7 @@ mod impression;
 mod informations_cachees;
 mod lecteur_defaut;
 mod libreoffice;
+mod lot;
 #[cfg(target_os = "macos")]
 mod mail;
 mod marques;
@@ -286,6 +287,11 @@ pub fn run() {
             commandes::devenir_lecteur_par_defaut,
             commandes::ouvrir_lien,
             commandes::compresser_pdf,
+            commandes::compresser_lot,
+            commandes::proteger_lot,
+            commandes::deverrouiller_lot,
+            commandes::marquer_lot,
+            commandes::pdfa_lot,
             commandes::taille_fichier,
             commandes::textes_pdf,
             commandes::mots_page,

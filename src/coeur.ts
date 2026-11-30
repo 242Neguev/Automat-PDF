@@ -810,6 +810,40 @@ export interface OptionsComparaison {
   ignorerEntetes: boolean;
 }
 
+/** Traitement par lot (1.0.0) : les pages à marquer dans chaque PDF, qui n'ont pas tous le même nombre de pages. */
+export type ReglePages = { sorte: "toutes" } | { sorte: "sauf-premiere" } | { sorte: "plages"; texte: string };
+
+/** Ce qu'a fait la compression d'un lot, et la taille des PDF compressés, avant et après (octets). */
+export interface LotCompression extends Conversions {
+  avant: number;
+  apres: number;
+}
+
+/** Ce qu'a fait la numérotation d'un lot, et le premier et le dernier numéro Bates posés. */
+export interface LotMarques extends Conversions {
+  bates: [number, number] | null;
+}
+
+/** Ce qu'a fait l'archivage d'un lot, et ce qui a changé dans chaque PDF archivé (son rang dans la liste). */
+export interface LotPdfa extends Conversions {
+  examens: { rang: number; examen: ExamenPdfa }[];
+}
+
+/** Compresse chaque PDF dans `dossier` (« … - compressé.pdf ») ; avancement par l'événement « progression-conversion ». */
+export const compresserLot = (fichiers: string[], niveau: "legere" | "moyenne" | "forte", dossier: string) => invoke<LotCompression>("compresser_lot", { fichiers, niveau, dossier });
+
+/** Protège chaque PDF par le même mot de passe, dans `dossier` (« … - protégé.pdf »). */
+export const protegerLot = (fichiers: string[], options: OptionsProtection, dossier: string) => invoke<Conversions>("proteger_lot", { fichiers, options, dossier });
+
+/** Retire le mot de passe de chaque PDF qui s'ouvre avec `motDePasse` (« … - sans mot de passe.pdf »). */
+export const deverrouillerLot = (fichiers: string[], motDePasse: string, dossier: string) => invoke<Conversions>("deverrouiller_lot", { fichiers, motDePasse, dossier });
+
+/** En-tête, pied de page, tampon ou filigrane sur chaque PDF (« … - marqué.pdf ») ; les numéros Bates se suivent. */
+export const marquerLot = (fichiers: string[], options: OptionsMarques, regle: ReglePages, dossier: string) => invoke<LotMarques>("marquer_lot", { fichiers, options, regle, dossier });
+
+/** Une copie PDF/A de chaque PDF (« … - PDF-A.pdf »). */
+export const pdfaLot = (fichiers: string[], options: OptionsPdfa, dossier: string) => invoke<LotPdfa>("pdfa_lot", { fichiers, options, dossier });
+
 /** Les PDF d'un dossier (outil « Rechercher dans des PDF »), rangés par chemin ; `enPlus` : il y en avait davantage. */
 export interface ListePdf {
   fichiers: string[];

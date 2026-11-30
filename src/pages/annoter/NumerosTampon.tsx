@@ -4,9 +4,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { ActionIcon, Box, Group, Loader, Paper, SegmentedControl, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { IconChevronLeft, IconChevronRight, IconStack2 } from "@tabler/icons-react";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { apercuMarques, marquerPdf, pagesPdf, type OptionsBates, type OptionsMarques, type OptionsTampon } from "../../coeur";
+import { save } from "@tauri-apps/plugin-dialog";
+import { apercuMarques, marquerLot, marquerPdf, pagesPdf, type OptionsBates, type OptionsMarques, type OptionsTampon } from "../../coeur";
 import { aCote, nomDe } from "../../donnees/chemins";
+import { ajouter, dernierFait, regleDePages, suiteApresLot } from "../../donnees/lot";
 import {
   batesDeDepart,
   dateDuJour,
@@ -24,17 +25,21 @@ import { pagesSelon, type ChoixPages } from "../../donnees/plages";
 import { textes } from "../../textes";
 import Action from "../commun/Action";
 import BarreAction from "../commun/BarreAction";
+import ChoixPdf from "../commun/ChoixPdf";
+import { SuiviLot, useLot } from "../commun/Lot";
 import { useFichiersRecus } from "../commun/reception";
 import Resultat, { type Cree } from "../commun/Resultat";
 import { signalerErreur } from "../commun/signalerErreur";
-import { ZoneFichier } from "../commun/ZoneFichier";
 import EnTetePied, { type ReglagesEnTete } from "./EnTetePied";
 import TamponFiligrane from "./TamponFiligrane";
 
 const t = textes.marques;
+const tl = textes.lot.marquer;
 const LARGEUR_APERCU = 420;
 
 export default function NumerosTampon() {
+  const [fichiers, setFichiers] = useState<string[]>([]);
+  /** Le PDF de l'aperçu : le seul, ou le premier d'un lot. */
   const [source, setSource] = useState<{ chemin: string; nom: string; pages: number } | null>(null);
   const [avecEnTete, setAvecEnTete] = useState(true);
   const [zones, setZones] = useState<Zones>(ZONES_DE_DEPART);
@@ -51,8 +56,13 @@ export default function NumerosTampon() {
   const [apercu, setApercu] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [cree, setCree] = useState<Cree | null>(null);
+  const lot = useLot();
+  const plusieurs = fichiers.length > 1;
+  const premier = fichiers[0] ?? null;
   const selection = source ? pagesSelon(choix, plages, source.pages, page) : null;
-  const pagesChoisies = selection && "pages" in selection ? selection.pages : null;
+  // Un lot : la même règle pour chaque PDF ; l'aperçu, sur le premier, toutes ses pages s'il n'a pas celles choisies.
+  const regle = regleDePages(choix, plages);
+  const pagesChoisies = selection && "pages" in selection ? selection.pages : plusieurs && source ? [] : null;
   const enTete = useMemo(() => (avecEnTete ? enTeteEnvoye(zones, reglages, bates, date) : null), [avecEnTete, zones, reglages, bates, date]);
   // Une image pas encore choisie ne pose rien ; un texte ne garde pas l'image choisie avant.
   const tamponEnvoye = useMemo(() => (!avecTampon ? null : enImage ? (tampon.image ? tampon : null) : { ...tampon, image: null }), [avecTampon, enImage, tampon]);
@@ -84,22 +94,23 @@ export default function NumerosTampon() {
     };
   }, [source, page, options]);
 
-  async function choisir() {
-    const chemin = await open({ multiple: false, directory: false, filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
-    if (typeof chemin === "string") await ouvrir(chemin);
-  }
-
-  async function ouvrir(chemin: string) {
-    try {
-      setSource({ chemin, nom: nomDe(chemin), pages: (await pagesPdf(chemin)).length });
-      setPage(0);
-      setApercu(null);
-      setCree(null);
-    } catch (e) {
-      signalerErreur(e);
-    }
-  }
-  useFichiersRecus("marques", (fichiers) => void ouvrir(fichiers[0]));
+  // Le PDF de l'aperçu : ses pages, lues dès qu'il est choisi.
+  useEffect(() => {
+    setSource(null);
+    setPage(0);
+    setApercu(null);
+    setCree(null);
+    if (!premier) return;
+    let actuel = true;
+    pagesPdf(premier).then(
+      (formats) => actuel && setSource({ chemin: premier, nom: nomDe(premier), pages: formats.length }),
+      (e) => actuel && signalerErreur(e),
+    );
+    return () => {
+      actuel = false;
+    };
+  }, [premier]);
+  useFichiersRecus("marques", (recus) => setFichiers(ajouter([], recus)));
 
   async function creer() {
     if (!source || !options) return;
@@ -127,25 +138,53 @@ export default function NumerosTampon() {
     }
   }
 
-  const raison = !source
-    ? t.raisons.pdf
-    : avecTampon && enImage && !tampon.image && !(enTete && enTete.zones.length > 0)
-      ? t.raisons.image
-      : !aDessiner
-        ? t.rien
-        : !options
-          ? t.raisons.pages
-          : null;
+  /** Un lot : chaque PDF marqué de même, les pages de chacun selon la règle ; les numéros Bates se suivent. */
+  function creerTout() {
+    if ("erreur" in regle || !aDessiner) return;
+    const reglages: OptionsMarques = { enTete, tampon: tamponEnvoye, pages: [] };
+    void lot.lancer(
+      fichiers,
+      (dossier) => marquerLot(fichiers, reglages, regle.regle, dossier),
+      (fait) => {
+        const details: string[] = [];
+        const batesLot = reglages.enTete?.bates;
+        if (fait.bates && batesLot) {
+          // La suite des numéros Bates après le lot : gardée, et proposée pour le prochain PDF.
+          const nouvelle = suiteApresLot(batesLot, fait.bates, nomDe(dernierFait(fichiers, fait.echecs) ?? ""));
+          details.push(t.batesCrees(numeroBates(batesLot, fait.bates[0]), nouvelle.dernier), t.batesSuivant(nouvelle.suivant));
+          garderSuiteBates(nouvelle);
+          setSuite(nouvelle);
+          setBates((actuels) => ({ ...actuels, premier: nouvelle.suivant }));
+        }
+        return { titre: tl.cree(fait.crees.length), details: details.length > 0 ? details : undefined };
+      },
+    );
+  }
+
+  const raison =
+    fichiers.length === 0
+      ? t.raisons.pdf
+      : avecTampon && enImage && !tampon.image && !(enTete && enTete.zones.length > 0)
+        ? t.raisons.image
+        : !aDessiner
+          ? t.rien
+          : plusieurs
+            ? "erreur" in regle
+              ? regle.erreur
+              : null
+            : !options
+              ? t.raisons.pages
+              : null;
 
   return (
     <Stack gap="md">
       <Box maw={720}>
-        <ZoneFichier
-          fichier={source ? { nom: source.nom, details: textes.pdf.pages(source.pages) } : null}
-          invite={textes.depot.pdf}
+        <ChoixPdf
+          fichiers={fichiers}
+          onFichiers={setFichiers}
+          details={source && !plusieurs ? textes.pdf.pages(source.pages) : undefined}
           bouton={t.choisir}
           changer={t.autre}
-          onChoisir={() => void choisir()}
         />
       </Box>
 
@@ -175,32 +214,45 @@ export default function NumerosTampon() {
 
           <Paper withBorder p="md">
             <Stack gap="xs">
-              <Title order={5}>{t.pages}</Title>
+              <Title order={5}>{plusieurs ? tl.pages : t.pages}</Title>
               <SegmentedControl value={choix} onChange={(v) => setChoix(v as ChoixPages)} data={(["toutes", "sauf-premiere", "certaines"] as const).map((value) => ({ value, label: t.choixPages[value] }))} />
               {choix === "certaines" && (
-                <TextInput label={t.plages} description={t.plagesAide} value={plages} onChange={(e) => setPlages(e.currentTarget.value)} error={selection && "erreur" in selection ? selection.erreur : undefined} />
+                <TextInput
+                  label={t.plages}
+                  description={t.plagesAide}
+                  value={plages}
+                  onChange={(e) => setPlages(e.currentTarget.value)}
+                  error={plusieurs ? ("erreur" in regle ? regle.erreur : undefined) : selection && "erreur" in selection ? selection.erreur : undefined}
+                />
               )}
-              {choix === "sauf-premiere" && selection && "erreur" in selection && (
+              {!plusieurs && choix === "sauf-premiere" && selection && "erreur" in selection && (
                 <Text size="sm" c="red">
                   {selection.erreur}
+                </Text>
+              )}
+              {plusieurs && (
+                <Text size="sm" c="dimmed" data-chacun>
+                  {tl.chacun}
                 </Text>
               )}
             </Stack>
           </Paper>
 
           <BarreAction>
-            <Action icone={IconStack2} enCours={enCours} raison={raison} onClick={() => void creer()}>
-              {t.creer}
+            <Action icone={IconStack2} enCours={plusieurs ? lot.enCours : enCours} raison={raison} onClick={() => (plusieurs ? creerTout() : void creer())}>
+              {plusieurs ? tl.action(fichiers.length) : t.creer}
             </Action>
           </BarreAction>
-          <Resultat cree={cree} onFermer={() => setCree(null)} />
+          {plusieurs ? <SuiviLot lot={lot} /> : <Resultat cree={cree} onFermer={() => setCree(null)} />}
         </Stack>
 
         {source && (
           <Paper withBorder p="md" data-apercu-marques style={{ position: "sticky", top: 12 }}>
             <Stack gap="xs" align="center">
               <Group justify="space-between" w="100%">
-                <Title order={5}>{t.apercu}</Title>
+                <Title order={5} maw={220} lineClamp={2}>
+                  {plusieurs ? tl.apercu(source.nom) : t.apercu}
+                </Title>
                 <Group gap={4}>
                   <Tooltip label={t.precedente}>
                     <ActionIcon variant="default" aria-label={t.precedente} disabled={page === 0} onClick={() => setPage((p) => p - 1)}>

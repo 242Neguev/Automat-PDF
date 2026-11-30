@@ -49,6 +49,7 @@ pub struct ImageSource<'a> {
 
 /// Image prête à être incorporée : son flux PDF (et celui de sa transparence), sa taille en
 /// pixels et la rotation qui la redresse.
+#[derive(Clone)]
 pub(crate) struct ImagePdf {
     pub flux: Stream,
     pub transparence: Option<Stream>,

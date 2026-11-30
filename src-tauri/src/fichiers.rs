@@ -1,7 +1,8 @@
 //! Fichiers choisis par l'utilisateur : lecture contrôlée (PDF, liste) et écriture d'un dossier de
 //! résultats (PDF séparés…), sans jamais sortir de ce dossier.
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -151,6 +152,31 @@ pub fn enregistrer(chemin: &str, octets: &[u8]) -> Result<(), Erreur> {
     std::fs::write(chemin, octets).map_err(|erreur| {
         Erreur::simple(format!("Impossible d'enregistrer « {chemin} » : {erreur}"))
     })
+}
+
+/// Les fichiers à écrire dans `dossier`, un par source : « nom<suffixe>.pdf », sans écraser un
+/// fichier qui existe ni donner deux fois le même nom (« nom<suffixe> (2).pdf »). Pour les travaux
+/// sur plusieurs fichiers (texte reconnu, traitement par lot).
+pub fn cibles(sources: &[String], dossier: &Path, suffixe: &str) -> Vec<PathBuf> {
+    let mut pris = HashSet::new();
+    sources
+        .iter()
+        .map(|source| {
+            let base = Path::new(source)
+                .file_stem()
+                .map(|nom| nom.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "document".into());
+            (1..)
+                .map(|n| match n {
+                    1 => dossier.join(format!("{base}{suffixe}.pdf")),
+                    _ => dossier.join(format!("{base}{suffixe} ({n}).pdf")),
+                })
+                .find(|chemin| {
+                    !chemin.exists() && pris.insert(chemin.to_string_lossy().to_lowercase())
+                })
+                .unwrap_or_default()
+        })
+        .collect()
 }
 
 #[cfg(test)]
