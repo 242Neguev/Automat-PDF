@@ -56,11 +56,13 @@ type Horodateur<'a> = &'a dyn Fn(&[u8]) -> Result<Vec<u8>, Erreur>;
 /// Points d'une signature manuscrite dessinés au plus (un dessin piégé reste léger).
 const POINTS_MAX: usize = 20_000;
 
-/// La clé privée du certificat.
+/// La clé privée du certificat : lue dans un fichier .p12 ou .pfx, ou gardée par le système
+/// (trousseau de macOS, magasin de Windows), qui signe lui-même.
 enum Cle {
     Rsa(Box<rsa::PrivateKey>),
     P256(Box<p256::ecdsa::SigningKey>),
     P384(Box<p384::ecdsa::SigningKey>),
+    Systeme(Box<crate::certificats_systeme::CleSysteme>),
 }
 
 /// Le certificat qui signe : sa clé, son certificat, et ceux de sa chaîne (dans le fichier).
@@ -212,6 +214,7 @@ impl Cle {
             Cle::Rsa(cle) => cle.n().to_be_bytes().to_vec(),
             Cle::P256(cle) => cle.verifying_key().to_sec1_bytes().to_vec(),
             Cle::P384(cle) => cle.verifying_key().to_sec1_bytes().to_vec(),
+            Cle::Systeme(_) => Vec::new(),
         }
     }
 
@@ -236,6 +239,8 @@ impl Cle {
                 .is_ok_and(|v| &v == cle.verifying_key()),
             Cle::P384(cle) => p384::ecdsa::VerifyingKey::from_sec1_bytes(publique.octets)
                 .is_ok_and(|v| &v == cle.verifying_key()),
+            // Le système donne la clé avec son certificat.
+            Cle::Systeme(_) => true,
         }
     }
 
@@ -243,7 +248,10 @@ impl Cle {
     fn algorithme(&self) -> Vec<u8> {
         match self {
             Cle::Rsa(_) => der::sequence(&[&der::oid(RSA_SHA256), &der::nul()]),
-            Cle::P256(_) | Cle::P384(_) => der::sequence(&[&der::oid(ECDSA_SHA256)]),
+            Cle::Systeme(cle) if cle.rsa() => der::sequence(&[&der::oid(RSA_SHA256), &der::nul()]),
+            Cle::P256(_) | Cle::P384(_) | Cle::Systeme(_) => {
+                der::sequence(&[&der::oid(ECDSA_SHA256)])
+            }
         }
     }
 
@@ -264,6 +272,7 @@ impl Cle {
                     cle.sign_prehash(empreinte).map_err(|_| echec())?;
                 Ok(signature.to_der().to_bytes().to_vec())
             }
+            Cle::Systeme(cle) => cle.signer(empreinte),
         }
     }
 }
@@ -296,9 +305,27 @@ pub(crate) fn ouvrir(octets: &[u8], mot_de_passe: &str) -> Result<Signataire, Er
     })
 }
 
+/// Le signataire d'un certificat de l'ordinateur : la clé que garde le système, le certificat et sa chaîne.
+pub(crate) fn depuis_le_systeme(
+    cle: crate::certificats_systeme::CleSysteme,
+    certificat: Vec<u8>,
+    chaine: Vec<Vec<u8>>,
+) -> Signataire {
+    Signataire {
+        cle: Cle::Systeme(Box::new(cle)),
+        certificat,
+        chaine,
+    }
+}
+
 /// Le certificat lu : ce que l'interface en montre, à la date `maintenant` (secondes depuis 1970).
 pub(crate) fn infos(signataire: &Signataire, maintenant: i64) -> InfosCertificat {
-    let lu = cms::premier(&signataire.certificat).and_then(cms::certificat);
+    infos_du_certificat(&signataire.certificat, maintenant)
+}
+
+/// Ce que l'interface montre du certificat `der`, à la date `maintenant` (secondes depuis 1970).
+pub(crate) fn infos_du_certificat(der: &[u8], maintenant: i64) -> InfosCertificat {
+    let lu = cms::premier(der).and_then(cms::certificat);
     let Some(certificat) = lu else {
         return InfosCertificat {
             nom: "?".into(),
@@ -880,12 +907,22 @@ pub(crate) fn maintenant() -> i64 {
         .map_or(0, |duree| duree.as_secs() as i64)
 }
 
-/// Le certificat choisi : son fichier, et son mot de passe (jamais gardé).
+/// Le certificat choisi : un fichier .p12 ou .pfx et son mot de passe (jamais gardé), ou un
+/// certificat de l'ordinateur, désigné par son empreinte.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CertificatChoisi {
-    pub chemin: String,
-    pub mot_de_passe: String,
+#[serde(
+    tag = "source",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum CertificatChoisi {
+    Fichier {
+        chemin: String,
+        mot_de_passe: String,
+    },
+    Systeme {
+        empreinte: String,
+    },
 }
 
 /// Une date ISO 8601 écrite à la française (« 27/11/2036 »).
@@ -911,8 +948,16 @@ pub fn lire_certificat(chemin: &str, mot_de_passe: &str) -> Result<InfosCertific
 /// Ouvre le certificat choisi, et vérifie qu'il est valable aujourd'hui : une signature faite
 /// avec un certificat expiré ne serait pas reconnue.
 pub(crate) fn charger(certificat: &CertificatChoisi) -> Result<Signataire, Erreur> {
-    let octets = fichiers::lire(&certificat.chemin, Nature::Certificat)?;
-    let signataire = ouvrir(&octets, &certificat.mot_de_passe)?;
+    let signataire = match certificat {
+        CertificatChoisi::Fichier {
+            chemin,
+            mot_de_passe,
+        } => ouvrir(&fichiers::lire(chemin, Nature::Certificat)?, mot_de_passe)?,
+        CertificatChoisi::Systeme { empreinte } => {
+            let (cle, certificat, chaine) = crate::certificats_systeme::ouvrir(empreinte)?;
+            depuis_le_systeme(cle, certificat, chaine)
+        }
+    };
     let lu = infos(&signataire, maintenant());
     if lu.expire {
         return Err(Erreur::simple(format!(

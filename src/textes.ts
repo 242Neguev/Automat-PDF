@@ -671,11 +671,11 @@ export const textes = {
     },
     certificat: {
       titre: "Signer avec un certificat",
-      description: "Certificat .p12 ou .pfx (PAdES)",
+      description: "Certificat, carte ou fichier .p12 (PAdES)",
       sousTitre:
         "Signer numériquement un PDF, ou tout un lot, avec un certificat : une signature visible ou non, que vérifient Acrobat et les autres lecteurs de PDF, horodatée si vous le voulez.",
       motsCles:
-        "certificat certificats numérique numériquement électronique pades cades p12 pfx eidas parapheur horodatage horodater lot bulletins, signature numérique, signature électronique, signer numériquement",
+        "certificat certificats numérique numériquement électronique pades cades p12 pfx eidas parapheur horodatage horodater lot bulletins carte cartes puce token clé usb trousseau magasin, signature numérique, signature électronique, signer numériquement",
     },
     motDePasse: {
       titre: "Mot de passe",
@@ -1155,6 +1155,17 @@ export const textes = {
     choisirPdf: "Choisir le PDF à signer…",
     autrePdf: "Choisir un autre PDF…",
     certificat: "Le certificat",
+    sources: {
+      systeme: (n: number | null) => (n ? `De cet ordinateur (${n})` : "De cet ordinateur"),
+      fichier: "Un fichier .p12 ou .pfx",
+    },
+    recherche: "Recherche des certificats de cet ordinateur…",
+    aucunSysteme:
+      "Aucun certificat de signature sur cet ordinateur : ni dans le trousseau de macOS ou le magasin de Windows, ni sur une carte branchée. Branchez votre carte ou votre clé de signature, puis cliquez sur Actualiser ; ou utilisez un fichier .p12 ou .pfx.",
+    certificatSysteme: "Certificat",
+    choisirDansLaListe: "Choisissez le certificat",
+    actualiser: "Actualiser",
+    systemeAide: "Sa clé reste dans le système, qui signe lui-même : il peut demander votre accord, ou le code de votre carte.",
     choisirCertificat: "Choisir le certificat (.p12, .pfx)…",
     autreCertificat: "Choisir un autre certificat…",
     filtre: "Certificat de signature",
@@ -1203,6 +1214,7 @@ export const textes = {
     lot: (n: number) => `${n} PDF signé${n > 1 ? "s" : ""}`,
     raisons: {
       certificat: "Choisissez le certificat, puis ouvrez-le avec son mot de passe.",
+      systeme: "Choisissez le certificat dans la liste.",
       expire: "Ce certificat a expiré.",
       pasEncore: "Ce certificat n'est pas encore valable.",
       champ: "Choisissez le champ de signature.",

@@ -29,6 +29,20 @@ const P256: &str = "1.2.840.10045.3.1.7";
 const P384: &str = "1.3.132.0.34";
 const SKI: &str = "2.5.29.14";
 const SAN: &str = "2.5.29.17";
+const USAGE_CLE: &str = "2.5.29.15";
+const USAGES_ETENDUS: &str = "2.5.29.37";
+/// Les usages étendus d'un certificat fait pour signer des documents (ceux qu'Acrobat accepte) :
+/// tout usage, protection des e-mails, signature de documents (RFC 9336), documents authentiques
+/// d'Adobe, signature de documents de Microsoft.
+const USAGES_SIGNATURE: [&str; 5] = [
+    "2.5.29.37.0",
+    "1.3.6.1.5.5.7.3.4",
+    "1.3.6.1.5.5.7.3.36",
+    "1.2.840.113583.1.1.5",
+    "1.3.6.1.4.1.311.10.3.12",
+];
+/// Les deux bits de l'usage de la clé qui permettent de signer : signature numérique, non-répudiation.
+const USAGE_SIGNER: u16 = 0xC000;
 pub(crate) const CN: &str = "2.5.4.3";
 const NOM_DE_FAMILLE: &str = "2.5.4.4";
 const PRENOM: &str = "2.5.4.42";
@@ -429,6 +443,10 @@ pub(crate) struct Certificat<'a> {
     pub identifiant_cle: Option<&'a [u8]>,
     /// L'adresse e-mail du nom alternatif du sujet (rfc822Name).
     pub courriel: Option<String>,
+    /// L'usage de la clé (keyUsage), ses deux premiers octets de bits ; aucun : pas de restriction.
+    pub usage_cle: Option<u16>,
+    /// Les usages étendus (extendedKeyUsage) ; aucun : pas de restriction.
+    pub usages_etendus: Option<Vec<String>>,
 }
 
 impl<'a> Certificat<'a> {
@@ -446,6 +464,18 @@ impl<'a> Certificat<'a> {
             .attribut(COURRIEL)
             .map(String::from)
             .or_else(|| self.courriel.clone())
+    }
+
+    /// Le certificat est-il fait pour signer des documents ? L'usage de sa clé, s'il en a un,
+    /// permet de signer ; ses usages étendus, s'il en a, en comptent un de la signature de
+    /// documents (pas seulement celle des programmes, l'authentification ou le chiffrement).
+    pub fn signe_des_documents(&self) -> bool {
+        self.usage_cle.is_none_or(|bits| bits & USAGE_SIGNER != 0)
+            && self.usages_etendus.as_ref().is_none_or(|usages| {
+                usages
+                    .iter()
+                    .any(|u| USAGES_SIGNATURE.contains(&u.as_str()))
+            })
     }
 }
 
@@ -475,6 +505,8 @@ pub(crate) fn certificat(tlv: Tlv<'_>) -> Option<Certificat<'_>> {
     }
     let mut identifiant_cle = None;
     let mut courriel = None;
+    let mut usage_cle = None;
+    let mut usages_etendus = None;
     for reste in champs {
         if !reste.contexte(3) {
             continue;
@@ -500,6 +532,19 @@ pub(crate) fn certificat(tlv: Tlv<'_>) -> Option<Certificat<'_>> {
                             .map(|n| String::from_utf8_lossy(n.contenu).into_owned())
                     });
                 }
+                USAGE_CLE => {
+                    // BIT STRING : le nombre de bits inutilisés, puis les bits (signature
+                    // numérique en tête).
+                    usage_cle = premier(valeur.contenu).filter(|t| t.est(3)).map(|t| {
+                        let octet =
+                            |rang: usize| u16::from(t.contenu.get(rang).copied().unwrap_or(0));
+                        (octet(1) << 8) | octet(2)
+                    });
+                }
+                USAGES_ETENDUS => {
+                    usages_etendus = premier(valeur.contenu)
+                        .map(|liste| liste.enfants().take(64).filter_map(|o| oid(&o)).collect());
+                }
                 _ => {}
             }
         }
@@ -517,6 +562,8 @@ pub(crate) fn certificat(tlv: Tlv<'_>) -> Option<Certificat<'_>> {
         cle: &bits.contenu[1..],
         identifiant_cle,
         courriel,
+        usage_cle,
+        usages_etendus,
     })
 }
 
@@ -1100,5 +1147,47 @@ mod tests {
             (NOM_DE_FAMILLE.into(), "Martin".into()),
         ]);
         assert_eq!(nom.lisible().unwrap(), "Jeanne Martin");
+    }
+
+    #[test]
+    fn reconnait_les_certificats_faits_pour_signer_des_documents() {
+        let lire = |nom: &str| {
+            std::fs::read(format!(
+                "{}/essais/certificats/{nom}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap()
+        };
+        let usages = |nom: &str| {
+            let der = lire(nom);
+            let lu = certificat(premier(&der).unwrap()).unwrap();
+            (
+                lu.usage_cle,
+                lu.usages_etendus.clone(),
+                lu.signe_des_documents(),
+            )
+        };
+        // Non-répudiation et protection des e-mails : un certificat de signature.
+        let (cle, etendus, signe) = usages("usage-signature.der");
+        assert_eq!(cle, Some(0x4000));
+        assert_eq!(
+            etendus.as_deref(),
+            Some(&["1.3.6.1.5.5.7.3.4".to_string()][..])
+        );
+        assert!(signe);
+        // Signature des programmes seulement (comme le certificat qui signe Automat-PDF sur Mac).
+        let (cle, etendus, signe) = usages("usage-code.der");
+        assert_eq!(cle, Some(0x8000));
+        assert_eq!(
+            etendus.as_deref(),
+            Some(&["1.3.6.1.5.5.7.3.3".to_string()][..])
+        );
+        assert!(!signe);
+        // Chiffrement seulement.
+        let (cle, etendus, signe) = usages("usage-chiffrement.der");
+        assert_eq!((cle, etendus), (Some(0x2000), None));
+        assert!(!signe);
+        // Sans restriction : il peut signer.
+        assert_eq!(usages("usage-libre.der"), (None, None, true));
     }
 }

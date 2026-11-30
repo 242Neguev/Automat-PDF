@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Alert, Badge, Box, Button, Group, Loader, Paper, PasswordInput, SegmentedControl, Select, Stack, Switch, Text, TextInput, Title } from "@mantine/core";
-import { IconAlertTriangle, IconCertificate, IconFileCertificate, IconKey } from "@tabler/icons-react";
+import { IconAlertTriangle, IconCertificate, IconFileCertificate, IconKey, IconRefresh } from "@tabler/icons-react";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { formulairePdf, lireCertificat, pagesPdf, signaturesGardees, signerAvecCertificat, signerLot, type CertificatChoisi, type FormatPage, type InfosCertificat, type OptionsSignature } from "../../coeur";
+import { certificatsSysteme, formulairePdf, lireCertificat, pagesPdf, signaturesGardees, signerAvecCertificat, signerLot, type CertificatChoisi, type CertificatSysteme, type FormatPage, type InfosCertificat, type OptionsSignature } from "../../coeur";
 import type { Trace } from "../../donnees/annotations";
 import { nomSigne } from "../../donnees/annotations";
-import { agrandir, dateAffichee, dateCourte, deplacer, PLACE_PAR_DEFAUT, type Place } from "../../donnees/certificat";
+import { agrandir, dateAffichee, dateCourte, deplacer, libelleCertificat, PLACE_PAR_DEFAUT, type Place } from "../../donnees/certificat";
 import { aCote, nomDe } from "../../donnees/chemins";
 import { ajouter } from "../../donnees/lot";
 import { chemin as cheminTrait, lireSignatures } from "../../donnees/signature";
@@ -22,6 +22,9 @@ import { imagePage } from "../commun/vignettes";
 const t = textes.certificat;
 /** Le dernier certificat choisi (son fichier, jamais son mot de passe). */
 const CLE_CERTIFICAT = "automat-pdf.certificat";
+/** D'où vient le certificat (« systeme » ou « fichier »), et le dernier certificat de l'ordinateur choisi (son empreinte). */
+const CLE_SOURCE = "automat-pdf.certificat-source";
+const CLE_EMPREINTE = "automat-pdf.certificat-systeme";
 const LARGEUR = 380;
 
 function lireLocal(cle: string): string | null {
@@ -217,9 +220,13 @@ function CarteCertificat({ infos }: { infos: InfosCertificat }) {
  */
 export default function SignerCertificat() {
   const [fichiers, setFichiers] = useState<string[]>([]);
+  const [source, setSource] = useState<"systeme" | "fichier">(() => (lireLocal(CLE_SOURCE) === "systeme" ? "systeme" : "fichier"));
+  const [systeme, setSysteme] = useState<CertificatSysteme[] | null>(null);
+  const [erreurSysteme, setErreurSysteme] = useState<string | null>(null);
+  const [empreinte, setEmpreinte] = useState<string | null>(() => lireLocal(CLE_EMPREINTE));
   const [chemin, setChemin] = useState<string | null>(() => lireLocal(CLE_CERTIFICAT));
   const [motDePasse, setMotDePasse] = useState("");
-  const [infos, setInfos] = useState<InfosCertificat | null>(null);
+  const [infosFichier, setInfosFichier] = useState<InfosCertificat | null>(null);
   const [ouverture, setOuverture] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [mode, setMode] = useState<"visible" | "invisible" | "champ">("visible");
@@ -240,6 +247,10 @@ export default function SignerCertificat() {
   const plusieurs = fichiers.length > 1;
 
   useFichiersRecus("certificat", (recus) => setFichiers(ajouter([], recus)));
+  // Les certificats de l'ordinateur (1.1.0) : la première fois, ils sont proposés s'il y en a.
+  useEffect(() => {
+    void chercherSysteme(lireLocal(CLE_SOURCE) === null);
+  }, []);
   useEffect(() => setCree(null), [premier]);
   // La signature manuscrite gardée (0.7.0), à montrer dans la signature visible.
   useEffect(() => {
@@ -273,12 +284,37 @@ export default function SignerCertificat() {
     };
   }, [premier]);
 
+  async function chercherSysteme(proposer = false) {
+    setSysteme(null);
+    setErreurSysteme(null);
+    try {
+      const liste = await certificatsSysteme();
+      setSysteme(liste);
+      if (liste.length === 1) setEmpreinte(liste[0].empreinte);
+      if (proposer && liste.length > 0) setSource("systeme");
+    } catch (e) {
+      setSysteme([]);
+      setErreurSysteme((e as { message?: string })?.message ?? String(e));
+    }
+  }
+
+  function changerSource(valeur: string) {
+    const choisie = valeur === "systeme" ? "systeme" : "fichier";
+    setSource(choisie);
+    ecrireLocal(CLE_SOURCE, choisie);
+  }
+
+  function choisirSysteme(valeur: string | null) {
+    setEmpreinte(valeur);
+    if (valeur) ecrireLocal(CLE_EMPREINTE, valeur);
+  }
+
   async function choisirCertificat() {
     const choisi = await open({ multiple: false, directory: false, filters: [{ name: t.filtre, extensions: ["p12", "pfx"] }] });
     if (typeof choisi !== "string") return;
     setChemin(choisi);
     ecrireLocal(CLE_CERTIFICAT, choisi);
-    setInfos(null);
+    setInfosFichier(null);
     setMotDePasse("");
     setErreur(null);
   }
@@ -288,16 +324,19 @@ export default function SignerCertificat() {
     setOuverture(true);
     setErreur(null);
     try {
-      setInfos(await lireCertificat(chemin, motDePasse));
+      setInfosFichier(await lireCertificat(chemin, motDePasse));
     } catch (e) {
-      setInfos(null);
+      setInfosFichier(null);
       setErreur((e as { message?: string })?.message ?? String(e));
     } finally {
       setOuverture(false);
     }
   }
 
-  const certificat = (): CertificatChoisi | null => (chemin ? { chemin, motDePasse } : null);
+  const choisiSysteme = systeme?.find((c) => c.empreinte === empreinte) ?? null;
+  const infos: InfosCertificat | null = source === "systeme" ? choisiSysteme : infosFichier;
+  const certificat = (): CertificatChoisi | null =>
+    source === "systeme" ? (choisiSysteme ? { source: "systeme", empreinte: choisiSysteme.empreinte } : null) : chemin ? { source: "fichier", chemin, motDePasse } : null;
   const options = (): OptionsSignature => ({
     place: mode === "visible" ? { page: derniere ? -1 : 0, ...place } : null,
     champ: mode === "champ" ? champ : null,
@@ -329,7 +368,7 @@ export default function SignerCertificat() {
     }
   }
 
-  const raison = !infos ? t.raisons.certificat : infos.expire ? t.raisons.expire : infos.pasEncoreValable ? t.raisons.pasEncore : mode === "champ" && !champ ? t.raisons.champ : null;
+  const raison = !infos ? (source === "systeme" ? t.raisons.systeme : t.raisons.certificat) : infos.expire ? t.raisons.expire : infos.pasEncoreValable ? t.raisons.pasEncore : mode === "champ" && !champ ? t.raisons.champ : null;
   const pagePreview = derniere ? Math.max(0, formats.length - 1) : 0;
   const nomSignataire = infos?.nom ?? t.signataire;
   const details = [t.apercu, nomSignataire, t.apercuDate(dateAffichee(new Date())), ...(motif.trim() ? [t.apercuMotif(motif.trim())] : []), ...(lieu.trim() ? [t.apercuLieu(lieu.trim())] : [])];
@@ -342,38 +381,85 @@ export default function SignerCertificat() {
           <Paper withBorder p="md">
             <Stack gap="sm">
               <Title order={5}>{t.certificat}</Title>
-              <Group gap="sm" align="flex-end" wrap="wrap">
-                <Button variant="light" leftSection={<IconFileCertificate size={17} />} onClick={() => void choisirCertificat()} data-choisir-certificat>
-                  {chemin ? t.autreCertificat : t.choisirCertificat}
-                </Button>
-                {chemin && (
-                  <Text size="sm" style={{ overflowWrap: "anywhere" }} data-fichier-certificat>
-                    {nomDe(chemin)}
-                  </Text>
-                )}
-              </Group>
-              {chemin && !infos && (
-                <Group gap="sm" align="flex-end" wrap="nowrap">
-                  <PasswordInput
-                    label={t.motDePasse}
-                    description={t.motDePasseAide}
-                    value={motDePasse}
-                    onChange={(e) => setMotDePasse(e.currentTarget.value)}
-                    onKeyDown={(e) => e.key === "Enter" && void ouvrirCertificat()}
-                    error={erreur ?? undefined}
-                    style={{ flex: 1 }}
-                    data-mot-de-passe-certificat
-                  />
-                  <Button leftSection={<IconKey size={16} />} loading={ouverture} onClick={() => void ouvrirCertificat()} data-ouvrir-certificat>
-                    {t.ouvrir}
-                  </Button>
-                </Group>
-              )}
-              {infos && <CarteCertificat infos={infos} />}
-              {!chemin && (
-                <Text size="sm" c="dimmed">
-                  {t.sansCertificat}
-                </Text>
+              <SegmentedControl
+                value={source}
+                onChange={changerSource}
+                data={[
+                  { value: "systeme", label: t.sources.systeme(systeme?.length ?? null) },
+                  { value: "fichier", label: t.sources.fichier },
+                ]}
+                data-source-certificat
+              />
+              {source === "systeme" ? (
+                <>
+                  {systeme === null ? (
+                    <Group gap="xs">
+                      <Loader size="xs" />
+                      <Text size="sm" c="dimmed">
+                        {t.recherche}
+                      </Text>
+                    </Group>
+                  ) : systeme.length === 0 ? (
+                    <Text size="sm" c="dimmed" data-aucun-certificat>
+                      {erreurSysteme ?? t.aucunSysteme}
+                    </Text>
+                  ) : (
+                    <Select
+                      label={t.certificatSysteme}
+                      placeholder={t.choisirDansLaListe}
+                      data={systeme.map((c) => ({ value: c.empreinte, label: libelleCertificat(c) }))}
+                      value={choisiSysteme?.empreinte ?? null}
+                      onChange={choisirSysteme}
+                      allowDeselect={false}
+                      data-liste-certificats
+                    />
+                  )}
+                  <Group gap="sm" wrap="nowrap" align="flex-start">
+                    <Button variant="subtle" size="xs" leftSection={<IconRefresh size={14} />} onClick={() => void chercherSysteme()} data-actualiser-certificats>
+                      {t.actualiser}
+                    </Button>
+                    <Text size="xs" c="dimmed" pt={4}>
+                      {t.systemeAide}
+                    </Text>
+                  </Group>
+                  {choisiSysteme && <CarteCertificat infos={choisiSysteme} />}
+                </>
+              ) : (
+                <>
+                  <Group gap="sm" align="flex-end" wrap="wrap">
+                    <Button variant="light" leftSection={<IconFileCertificate size={17} />} onClick={() => void choisirCertificat()} data-choisir-certificat>
+                      {chemin ? t.autreCertificat : t.choisirCertificat}
+                    </Button>
+                    {chemin && (
+                      <Text size="sm" style={{ overflowWrap: "anywhere" }} data-fichier-certificat>
+                        {nomDe(chemin)}
+                      </Text>
+                    )}
+                  </Group>
+                  {chemin && !infosFichier && (
+                    <Group gap="sm" align="flex-end" wrap="nowrap">
+                      <PasswordInput
+                        label={t.motDePasse}
+                        description={t.motDePasseAide}
+                        value={motDePasse}
+                        onChange={(e) => setMotDePasse(e.currentTarget.value)}
+                        onKeyDown={(e) => e.key === "Enter" && void ouvrirCertificat()}
+                        error={erreur ?? undefined}
+                        style={{ flex: 1 }}
+                        data-mot-de-passe-certificat
+                      />
+                      <Button leftSection={<IconKey size={16} />} loading={ouverture} onClick={() => void ouvrirCertificat()} data-ouvrir-certificat>
+                        {t.ouvrir}
+                      </Button>
+                    </Group>
+                  )}
+                  {infosFichier && <CarteCertificat infos={infosFichier} />}
+                  {!chemin && (
+                    <Text size="sm" c="dimmed">
+                      {t.sansCertificat}
+                    </Text>
+                  )}
+                </>
               )}
             </Stack>
           </Paper>

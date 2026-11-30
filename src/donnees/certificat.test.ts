@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agrandir, dateAffichee, dateCourte, deplacer, PLACE_PAR_DEFAUT, type Place } from "./certificat";
+import { agrandir, dateAffichee, dateCourte, deplacer, libelleCertificat, PLACE_PAR_DEFAUT, type Place } from "./certificat";
 
 /** Deux places égales, aux arrondis près. */
 function memePlace(lue: Place, attendue: Place) {
@@ -19,5 +19,14 @@ describe("signer avec un certificat", () => {
     // Ni plus grande que la page, ni minuscule.
     memePlace(agrandir(PLACE_PAR_DEFAUT, 1, 1), { ...PLACE_PAR_DEFAUT, largeur: 0.48, hauteur: 0.16 });
     memePlace(agrandir(PLACE_PAR_DEFAUT, -1, -1), { ...PLACE_PAR_DEFAUT, largeur: 0.12, hauteur: 0.03 });
+  });
+
+  it("désigne un certificat de l'ordinateur par son titulaire, son autorité et sa validité", () => {
+    const c = { nom: "Jeanne Martin", emetteur: "Autorité d'essai", fin: "2036-11-27T13:31:18Z", expire: false, pasEncoreValable: false };
+    expect(libelleCertificat(c)).toBe("Jeanne Martin — Autorité d'essai, jusqu'au 27/11/2036");
+    expect(libelleCertificat({ ...c, expire: true })).toBe("Jeanne Martin — Autorité d'essai, expiré le 27/11/2036");
+    expect(libelleCertificat({ ...c, pasEncoreValable: true })).toBe("Jeanne Martin — Autorité d'essai, pas encore valable");
+    // Émis par lui-même : l'autorité n'est pas répétée.
+    expect(libelleCertificat({ ...c, emetteur: "Jeanne Martin" })).toBe("Jeanne Martin, jusqu'au 27/11/2036");
   });
 });

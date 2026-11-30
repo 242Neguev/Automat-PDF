@@ -599,6 +599,14 @@ pub async fn lire_certificat(
     en_arriere_plan(move || crate::signer::lire_certificat(&chemin, &mot_de_passe)).await
 }
 
+/// Les certificats de signature de l'ordinateur (trousseau de macOS, magasin de Windows, cartes
+/// à puce comprises), qui servent à signer des documents (1.1.0).
+#[tauri::command]
+pub async fn certificats_systeme()
+-> Result<Vec<crate::certificats_systeme::CertificatSysteme>, Erreur> {
+    en_arriere_plan(crate::certificats_systeme::lister).await
+}
+
 /// Signe un PDF avec un certificat (PAdES), enregistré dans `sortie`.
 #[tauri::command]
 pub async fn signer_avec_certificat(

@@ -4,6 +4,7 @@ mod applescript;
 mod calques;
 mod capture;
 mod caviardage;
+mod certificats_systeme;
 mod cms;
 mod codages;
 mod commandes;
@@ -297,6 +298,7 @@ pub fn run() {
             commandes::compresser_lot,
             commandes::proteger_lot,
             commandes::lire_certificat,
+            commandes::certificats_systeme,
             commandes::signer_avec_certificat,
             commandes::signer_lot,
             commandes::deverrouiller_lot,

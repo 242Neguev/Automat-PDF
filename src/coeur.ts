@@ -704,10 +704,14 @@ export interface InfosCertificat {
   /** Sa clé (« RSA 2048 bits »). */
   cle: string;
 }
-/** Le certificat choisi, et son mot de passe (envoyé au cœur, jamais gardé). */
-export interface CertificatChoisi {
-  chemin: string;
-  motDePasse: string;
+/**
+ * Le certificat choisi : un fichier .p12 ou .pfx et son mot de passe (envoyé au cœur, jamais
+ * gardé), ou un certificat de l'ordinateur (1.1.0), désigné par son empreinte.
+ */
+export type CertificatChoisi = { source: "fichier"; chemin: string; motDePasse: string } | { source: "systeme"; empreinte: string };
+/** Un certificat de signature de l'ordinateur (trousseau de macOS, magasin de Windows, carte à puce) : son empreinte SHA-256, et ce qu'il dit. */
+export interface CertificatSysteme extends InfosCertificat {
+  empreinte: string;
 }
 /** La place d'une signature visible : sa page (à partir de 0 ; -1 : la dernière), en fractions de la page affichée. */
 export interface PlaceSignature {
@@ -731,6 +735,8 @@ export interface OptionsSignature {
   horodatage: boolean;
 }
 export const lireCertificat = (chemin: string, motDePasse: string) => invoke<InfosCertificat>("lire_certificat", { chemin, motDePasse });
+/** Les certificats de l'ordinateur qui servent à signer des documents (1.1.0). */
+export const certificatsSysteme = () => invoke<CertificatSysteme[]>("certificats_systeme");
 /** Signe un PDF avec un certificat (PAdES), enregistré dans `sortie`. */
 export const signerAvecCertificat = (chemin: string, sortie: string, certificat: CertificatChoisi, options: OptionsSignature) =>
   invoke<void>("signer_avec_certificat", { chemin, sortie, certificat, options });

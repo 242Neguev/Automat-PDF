@@ -37,3 +37,22 @@ export function deplacer(place: Place, dx: number, dy: number): Place {
 export function agrandir(place: Place, dl: number, dh: number): Place {
   return { ...place, largeur: borner(place.largeur + dl, MIN.largeur, 1 - place.x), hauteur: borner(place.hauteur + dh, MIN.hauteur, 1 - place.y) };
 }
+
+/** Ce qu'il faut d'un certificat de l'ordinateur pour le désigner dans une liste. */
+export interface CertificatListe {
+  nom: string;
+  emetteur: string | null;
+  fin: string | null;
+  expire: boolean;
+  pasEncoreValable: boolean;
+}
+
+/**
+ * Le libellé d'un certificat de l'ordinateur dans la liste : son titulaire, son autorité, et
+ * jusqu'à quand il vaut (« Jeanne Martin — Autorité d'essai, jusqu'au 27/11/2036 »).
+ */
+export function libelleCertificat(c: CertificatListe): string {
+  const fin = dateCourte(c.fin);
+  const validite = c.expire ? `expiré le ${fin}` : c.pasEncoreValable ? "pas encore valable" : `jusqu'au ${fin}`;
+  return `${c.nom}${c.emetteur && c.emetteur !== c.nom ? ` — ${c.emetteur}` : ""}, ${validite}`;
+}
