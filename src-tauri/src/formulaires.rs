@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
 use serde::{Deserialize, Serialize};
 
-use crate::annotations::texte_pdf;
+use crate::annotations::{Zone, texte_pdf};
 use crate::erreur::Erreur;
 use crate::geometrie::{Cadre, Matrice, boite, rectangle, resoudre};
 use crate::police::{Famille, chaine, police_standard};
@@ -1826,6 +1826,404 @@ pub fn aplatir(document: &mut Document) -> Result<(), Erreur> {
     Ok(())
 }
 
+// ------------------------------------------------------------------------------- Création
+
+/// Sorte d'un champ à créer (1.0.0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SorteNouvelle {
+    Texte,
+    Case,
+    Radio,
+    /// Liste déroulante.
+    Liste,
+    Signature,
+}
+
+/// Un champ à créer (1.0.0, « Créer un formulaire ») : sa page (à partir de 0), sa place en points
+/// de la page affichée depuis son coin en haut à gauche, et ses réglages. Les boutons radio d'un
+/// même groupe ont le même nom, et chacun sa valeur.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NouveauChamp {
+    pub page: usize,
+    pub zone: Zone,
+    /// Sa sorte (« genre » : `sorte` désigne déjà l'annotation qui le porte).
+    pub genre: SorteNouvelle,
+    pub nom: String,
+    #[serde(default)]
+    pub multiligne: bool,
+    #[serde(default)]
+    pub obligatoire: bool,
+    /// Taille du texte, en points ; 0 : automatique.
+    #[serde(default)]
+    pub taille: f64,
+    /// 0 : à gauche ; 1 : centré ; 2 : à droite.
+    #[serde(default)]
+    pub alignement: u8,
+    #[serde(default)]
+    pub longueur_max: Option<usize>,
+    /// Une case par caractère (avec `longueur_max`, sur une ligne).
+    #[serde(default)]
+    pub peigne: bool,
+    /// Les options d'une liste déroulante, dans l'ordre.
+    #[serde(default)]
+    pub options: Vec<String>,
+    /// Liste déroulante où l'on peut aussi écrire sa propre valeur.
+    #[serde(default)]
+    pub saisie_libre: bool,
+    /// La valeur d'un bouton radio dans son groupe (« Oui », « Madame »).
+    #[serde(default)]
+    pub valeur: String,
+    /// Le cadre du champ est dessiné ; sans lui, la page montre déjà où écrire (ligne, case).
+    #[serde(default)]
+    pub bordure: bool,
+}
+
+/// Gris du cadre d'un champ créé (son épaisseur : un point).
+const GRIS_BORDURE: f32 = 0.3;
+
+/// Un nom de champ valable : sans point (il séparerait les parties du nom), espaces réduites ;
+/// « Champ » s'il ne reste rien.
+fn nom_valable(nom: &str) -> String {
+    let nom = nom
+        .replace('.', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if nom.is_empty() { "Champ".into() } else { nom }
+}
+
+/// Un nom qui n'est pas déjà pris (« Nom », puis « Nom (2) »…), aussitôt réservé.
+fn nom_libre(voulu: &str, pris: &mut HashSet<String>) -> String {
+    let mut nom = voulu.to_string();
+    let mut numero = 2;
+    while pris.contains(&nom) {
+        nom = format!("{voulu} ({numero})");
+        numero += 1;
+    }
+    pris.insert(nom.clone());
+    nom
+}
+
+/// Le dictionnaire d'un objet (direct ou à une référence), copié ; vide s'il n'y en a pas.
+fn copie_dictionnaire(document: &Document, objet: Option<&Object>) -> Dictionary {
+    objet
+        .and_then(|o| dictionnaire_de(document, o))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Le formulaire du PDF (/AcroForm), créé s'il manque et rendu indirect, prêt pour les champs
+/// créés : polices Helvetica (/Helv) et ZapfDingbats (/ZaDb), apparence par défaut ; sans version
+/// XFA, qui cacherait les nouveaux champs. Renvoie son repère.
+fn preparer_acroform(document: &mut Document) -> Result<ObjectId, Erreur> {
+    retirer_xfa(document);
+    let existant = document
+        .catalog()
+        .ok()
+        .and_then(|c| c.get(b"AcroForm").ok())
+        .cloned();
+    let id = match existant {
+        Some(Object::Reference(id)) if document.get_dictionary(id).is_ok() => id,
+        Some(Object::Dictionary(formulaire)) => document.add_object(formulaire),
+        _ => document.add_object(Dictionary::new()),
+    };
+    document
+        .catalog_mut()
+        .map_err(|_| Erreur::simple("Le catalogue du PDF n'a pas pu être lu."))?
+        .set("AcroForm", Object::Reference(id));
+    let formulaire = document.get_dictionary(id).cloned().unwrap_or_default();
+    let mut ressources = copie_dictionnaire(document, formulaire.get(b"DR").ok());
+    let mut polices = copie_dictionnaire(document, ressources.get(b"Font").ok());
+    if !polices.has(b"Helv") {
+        polices.set("Helv", police_standard(Famille::Sans, false, false));
+    }
+    if !polices.has(b"ZaDb") {
+        polices.set(
+            "ZaDb",
+            dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "ZapfDingbats" },
+        );
+    }
+    ressources.set("Font", polices);
+    let champs = match formulaire
+        .get(b"Fields")
+        .ok()
+        .map(|o| resoudre(document, o))
+    {
+        Some(Object::Array(champs)) => champs.clone(),
+        _ => Vec::new(),
+    };
+    if let Ok(formulaire) = document.get_dictionary_mut(id) {
+        formulaire.set("DR", ressources);
+        formulaire.set("Fields", champs);
+        if !formulaire.has(b"DA") {
+            formulaire.set("DA", Object::string_literal("/Helv 0 Tf 0 g"));
+        }
+    }
+    Ok(id)
+}
+
+/// Ajoute une annotation aux /Annots de la page (tableau dans la page, ou à part).
+fn ajouter_annotation(document: &mut Document, page: ObjectId, annotation: ObjectId) {
+    let a_part = document
+        .get_dictionary(page)
+        .ok()
+        .and_then(|p| p.get(b"Annots").ok())
+        .and_then(|o| o.as_reference().ok());
+    if let Some(id) = a_part
+        && let Ok(Object::Array(liste)) = document.get_object_mut(id)
+    {
+        liste.push(Object::Reference(annotation));
+        return;
+    }
+    if let Ok(page) = document.get_dictionary_mut(page) {
+        let mut liste = match page.get(b"Annots") {
+            Ok(Object::Array(liste)) => liste.clone(),
+            _ => Vec::new(),
+        };
+        liste.push(Object::Reference(annotation));
+        page.set("Annots", liste);
+    }
+}
+
+/// Un cercle de centre (`x`, `y`) et de rayon `r`, en quatre arcs de Bézier.
+fn cercle(x: f64, y: f64, r: f64) -> String {
+    let k = 0.5523 * r;
+    format!(
+        "{:.3} {y:.3} m {:.3} {:.3} {:.3} {:.3} {x:.3} {:.3} c {:.3} {:.3} {:.3} {:.3} {:.3} {y:.3} c \
+         {:.3} {:.3} {:.3} {:.3} {x:.3} {:.3} c {:.3} {:.3} {:.3} {:.3} {:.3} {y:.3} c h\n",
+        x + r,
+        x + r,
+        y + k,
+        x + k,
+        y + r,
+        y + r,
+        x - k,
+        y + r,
+        x - r,
+        y + k,
+        x - r,
+        x - r,
+        y - k,
+        x - k,
+        y - r,
+        y - r,
+        x + k,
+        y - r,
+        x + r,
+        y - k,
+        x + r,
+    )
+}
+
+/// Une apparence de `l` × `h` points.
+fn flux_apparence(l: f64, h: f64, contenu: String) -> Stream {
+    Stream::new(
+        dictionary! {
+            "Type" => "XObject",
+            "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), Object::Real(l as f32), Object::Real(h as f32)],
+        },
+        contenu.into_bytes(),
+    )
+}
+
+/// Les deux apparences d'un bouton radio de `l` × `h` points : un rond plein au milieu (coché),
+/// dans le cercle de son cadre s'il en a un.
+fn flux_radio(l: f64, h: f64, bordure: bool) -> (Stream, Stream) {
+    let (x, y, rayon) = (l / 2.0, h / 2.0, l.min(h) / 2.0);
+    let cadre = if bordure {
+        format!(
+            "{GRIS_BORDURE} G 1 w {}S\n",
+            cercle(x, y, (rayon - 0.5).max(0.5))
+        )
+    } else {
+        String::new()
+    };
+    let rond = format!("0 g {}f\n", cercle(x, y, rayon * 0.45));
+    (
+        flux_apparence(l, h, format!("q\n{cadre}{rond}Q\n")),
+        flux_apparence(l, h, format!("q\n{cadre}Q\n")),
+    )
+}
+
+/// Crée les champs dans le PDF (1.0.0) : chacun avec son widget sur sa page et son apparence,
+/// dessinée ici pour s'afficher pareil dans tous les lecteurs de PDF. Un nom déjà pris (par un
+/// champ du PDF ou un autre champ créé) reçoit un numéro ; les boutons radio de même nom forment
+/// un groupe. Renvoie le nom donné à chaque champ, dans l'ordre.
+pub fn creer_champs(
+    document: &mut Document,
+    champs: &[NouveauChamp],
+) -> Result<Vec<String>, Erreur> {
+    if champs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
+    if let Some(champ) = champs.iter().find(|champ| champ.page >= pages.len()) {
+        return Err(Erreur::simple(format!(
+            "La page {} n'existe pas dans ce PDF.",
+            champ.page + 1
+        )));
+    }
+    let formulaire = preparer_acroform(document)?;
+    let mut pris: HashSet<String> = noeuds(document).0.into_iter().map(|n| n.nom).collect();
+    // Les groupes de boutons radio : nom voulu → champ parent, nom donné, valeurs prises.
+    let mut groupes: HashMap<String, (ObjectId, String, HashSet<String>)> = HashMap::new();
+    let mut noms = Vec::new();
+    let mut a_lister: Vec<Object> = Vec::new();
+    for champ in champs {
+        let page = pages[champ.page];
+        let cadre = document
+            .get_dictionary(page)
+            .map(|p| Cadre::de_page(document, p))
+            .map_err(|_| Erreur::simple("Une page n'a pas pu être lue."))?;
+        let (_, hauteur) = cadre.taille_vue();
+        let zone = &champ.zone;
+        let (haut, bas) = (hauteur - zone.y, hauteur - zone.y - zone.hauteur);
+        let [x0, y0, x1, y1] = boite(
+            cadre.depuis_vue(),
+            &[
+                (zone.x, haut),
+                (zone.x + zone.largeur, haut),
+                (zone.x, bas),
+                (zone.x + zone.largeur, bas),
+            ],
+        );
+        let (largeur, hauteur) = (x1 - x0, y1 - y0);
+        let mut caracteristiques = Dictionary::new();
+        if cadre.rotation != 0 {
+            caracteristiques.set("R", cadre.rotation);
+        }
+        if champ.bordure {
+            caracteristiques.set("BC", vec![Object::Real(GRIS_BORDURE)]);
+        }
+        let mut widget = dictionary! {
+            "Type" => "Annot",
+            "Subtype" => "Widget",
+            "Rect" => vec![x0, y0, x1, y1].into_iter().map(|v| Object::Real(v as f32)).collect::<Vec<_>>(),
+            "P" => Object::Reference(page),
+            "F" => 4,
+        };
+        if champ.bordure {
+            widget.set("BS", dictionary! { "W" => 1, "S" => "S" });
+        }
+        let voulu = nom_valable(&champ.nom);
+        if champ.genre == SorteNouvelle::Radio {
+            let (parent, nom, valeurs) = groupes.entry(voulu.clone()).or_insert_with(|| {
+                let nom = nom_libre(&voulu, &mut pris);
+                let parent = document.add_object(dictionary! {
+                    "FT" => "Btn",
+                    "Ff" => RADIO | SANS_DECOCHER,
+                    "T" => texte_pdf(&nom),
+                    "V" => "Off",
+                    "Kids" => Vec::<Object>::new(),
+                });
+                a_lister.push(Object::Reference(parent));
+                (parent, nom, HashSet::new())
+            });
+            let mut etat = champ.valeur.trim().to_string();
+            if etat.is_empty() || etat == "Off" {
+                etat = format!("Choix {}", valeurs.len() + 1);
+            }
+            let etat = nom_libre(&etat, valeurs);
+            caracteristiques.set("CA", Object::string_literal("l"));
+            let (coche, vide) = flux_radio(largeur, hauteur, champ.bordure);
+            let (coche, vide) = (document.add_object(coche), document.add_object(vide));
+            let mut etats = Dictionary::new();
+            etats.set(etat.as_bytes().to_vec(), Object::Reference(coche));
+            etats.set("Off", Object::Reference(vide));
+            widget.set("Parent", Object::Reference(*parent));
+            widget.set("MK", caracteristiques);
+            widget.set("AS", "Off");
+            widget.set("AP", dictionary! { "N" => etats });
+            let id = document.add_object(widget);
+            if let Ok(groupe) = document.get_dictionary_mut(*parent)
+                && let Ok(Object::Array(enfants)) = groupe.get_mut(b"Kids")
+            {
+                enfants.push(Object::Reference(id));
+            }
+            ajouter_annotation(document, page, id);
+            noms.push(nom.clone());
+            continue;
+        }
+        let nom = nom_libre(&voulu, &mut pris);
+        widget.set("T", texte_pdf(&nom));
+        let mut drapeaux = if champ.obligatoire { OBLIGATOIRE } else { 0 };
+        let apparence = format!("/Helv {} Tf 0 g", champ.taille.clamp(0.0, 72.0));
+        match champ.genre {
+            SorteNouvelle::Texte => {
+                widget.set("FT", "Tx");
+                if champ.multiligne {
+                    drapeaux |= MULTILIGNE;
+                }
+                if let Some(longueur) = champ.longueur_max.filter(|&n| n > 0) {
+                    widget.set("MaxLen", longueur as i64);
+                    if champ.peigne && !champ.multiligne {
+                        drapeaux |= PEIGNE;
+                    }
+                }
+                widget.set("DA", Object::string_literal(apparence));
+                widget.set("Q", i64::from(champ.alignement.min(2)));
+            }
+            SorteNouvelle::Case => {
+                widget.set("FT", "Btn");
+                widget.set("V", "Off");
+                widget.set("AS", "Off");
+                widget.set("DA", Object::string_literal("/ZaDb 0 Tf 0 g"));
+                caracteristiques.set("CA", Object::string_literal("4"));
+            }
+            SorteNouvelle::Liste => {
+                widget.set("FT", "Ch");
+                drapeaux |= DEROULANTE;
+                if champ.saisie_libre {
+                    drapeaux |= SAISIE_LIBRE;
+                }
+                let options: Vec<Object> = champ
+                    .options
+                    .iter()
+                    .map(|option| option.trim())
+                    .filter(|option| !option.is_empty())
+                    .map(texte_pdf)
+                    .collect();
+                widget.set("Opt", options);
+                widget.set("DA", Object::string_literal(apparence));
+                widget.set("Q", i64::from(champ.alignement.min(2)));
+            }
+            SorteNouvelle::Signature => {
+                widget.set("FT", "Sig");
+                let cadre = if champ.bordure {
+                    format!(
+                        "q {GRIS_BORDURE} G 1 w 0.5 0.5 {:.3} {:.3} re S Q\n",
+                        (largeur - 1.0).max(0.0),
+                        (hauteur - 1.0).max(0.0)
+                    )
+                } else {
+                    String::new()
+                };
+                let apparence = document.add_object(flux_apparence(largeur, hauteur, cadre));
+                widget.set("AP", dictionary! { "N" => Object::Reference(apparence) });
+            }
+            SorteNouvelle::Radio => unreachable!("les boutons radio sont créés plus haut"),
+        }
+        widget.set("Ff", drapeaux);
+        widget.set("MK", caracteristiques);
+        let id = document.add_object(widget);
+        ajouter_annotation(document, page, id);
+        a_lister.push(Object::Reference(id));
+        noms.push(nom);
+    }
+    if let Ok(formulaire) = document.get_dictionary_mut(formulaire)
+        && let Ok(Object::Array(liste)) = formulaire.get_mut(b"Fields")
+    {
+        liste.extend(a_lister);
+    }
+    // Les apparences des champs de texte, des listes et des cases : dessinées comme pour un champ
+    // rempli (cadre, cases d'un peigne, coche).
+    completer_apparences(document);
+    Ok(noms)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -2223,5 +2621,231 @@ mod tests {
         assert!(plus_sombre(&octets, NOM) < 120);
         assert!(plus_sombre(&octets, RADIO_RTT) < 80);
         crate::memoire::reverrouiller(&chemin);
+    }
+
+    fn zone(x: f64, y: f64, largeur: f64, hauteur: f64) -> Zone {
+        Zone {
+            x,
+            y,
+            largeur,
+            hauteur,
+        }
+    }
+
+    fn nouveau(page: usize, zone: Zone, genre: SorteNouvelle, nom: &str) -> NouveauChamp {
+        NouveauChamp {
+            page,
+            zone,
+            genre,
+            nom: nom.into(),
+            multiligne: false,
+            obligatoire: false,
+            taille: 0.0,
+            alignement: 0,
+            longueur_max: None,
+            peigne: false,
+            options: Vec::new(),
+            saisie_libre: false,
+            valeur: String::new(),
+            bordure: false,
+        }
+    }
+
+    /// La place du widget, arrondie au centième de point.
+    fn place(widget: &Widget) -> (usize, [f64; 4]) {
+        let arrondi = |v: f64| (v * 100.0).round() / 100.0;
+        (
+            widget.page,
+            [
+                arrondi(widget.x),
+                arrondi(widget.y),
+                arrondi(widget.largeur),
+                arrondi(widget.hauteur),
+            ],
+        )
+    }
+
+    #[test]
+    fn cree_des_champs_de_chaque_sorte() {
+        use SorteNouvelle::*;
+        let mut document = charge(&crate::essais::pdf_herite(2, "Fiche"));
+        let champs = vec![
+            NouveauChamp {
+                obligatoire: true,
+                longueur_max: Some(5),
+                peigne: true,
+                alignement: 1,
+                ..nouveau(0, zone(100.0, 100.0, 150.0, 20.0), Texte, "Code postal")
+            },
+            NouveauChamp {
+                multiligne: true,
+                bordure: true,
+                taille: 10.0,
+                ..nouveau(
+                    0,
+                    zone(100.0, 140.0, 300.0, 60.0),
+                    Texte,
+                    " Observations.internes ",
+                )
+            },
+            nouveau(0, zone(100.0, 220.0, 12.0, 12.0), Case, "Accord"),
+            NouveauChamp {
+                valeur: "Madame".into(),
+                bordure: true,
+                ..nouveau(1, zone(100.0, 100.0, 12.0, 12.0), Radio, "Civilité")
+            },
+            NouveauChamp {
+                valeur: "Monsieur".into(),
+                ..nouveau(1, zone(160.0, 100.0, 12.0, 12.0), Radio, "Civilité")
+            },
+            NouveauChamp {
+                options: vec!["Brazzaville".into(), " Pointe-Noire ".into(), "".into()],
+                ..nouveau(1, zone(100.0, 140.0, 150.0, 20.0), Liste, "Ville")
+            },
+            nouveau(1, zone(100.0, 200.0, 180.0, 50.0), Signature, "Signature"),
+            nouveau(1, zone(300.0, 200.0, 100.0, 20.0), Texte, "Ville"),
+        ];
+        let noms = creer_champs(&mut document, &champs).unwrap();
+        assert_eq!(
+            noms,
+            [
+                "Code postal",
+                "Observations internes",
+                "Accord",
+                "Civilité",
+                "Civilité",
+                "Ville",
+                "Signature",
+                "Ville (2)"
+            ]
+        );
+        // Relu après l'enregistrement, comme le lecteur le lira.
+        let mut relu = charge(&ecrire(document).unwrap());
+        let lu = formulaire(&relu);
+        assert_eq!(lu.champs.len(), 7);
+        let code = champ(&lu, "Code postal");
+        assert_eq!(code.sorte, Sorte::Texte);
+        assert!(code.obligatoire && code.peigne && !code.multiligne);
+        assert_eq!(code.longueur_max, Some(5));
+        assert_eq!(place(&code.widgets[0]), (0, [100.0, 100.0, 150.0, 20.0]));
+        assert_eq!(code.widgets[0].alignement, 1);
+        let observations = champ(&lu, "Observations internes");
+        assert!(observations.multiligne);
+        assert_eq!(observations.widgets[0].taille, 10.0);
+        let accord = champ(&lu, "Accord");
+        assert_eq!((accord.sorte, &accord.valeur), (Sorte::Case, &texte("Off")));
+        assert_eq!(accord.widgets[0].etat.as_deref(), Some("Yes"));
+        let civilite = champ(&lu, "Civilité");
+        assert_eq!(civilite.sorte, Sorte::Radio);
+        assert!(civilite.sans_decocher);
+        let etats: Vec<_> = civilite
+            .widgets
+            .iter()
+            .map(|w| w.etat.clone().unwrap())
+            .collect();
+        assert_eq!(etats, ["Madame", "Monsieur"]);
+        assert_eq!(place(&civilite.widgets[1]), (1, [160.0, 100.0, 12.0, 12.0]));
+        let ville = champ(&lu, "Ville");
+        assert_eq!(ville.sorte, Sorte::Combo);
+        let options: Vec<_> = ville.options.iter().map(|o| o.valeur.as_str()).collect();
+        assert_eq!(options, ["Brazzaville", "Pointe-Noire"]);
+        assert_eq!(champ(&lu, "Signature").sorte, Sorte::Signature);
+        assert_eq!(champ(&lu, "Ville (2)").sorte, Sorte::Texte);
+        // Chaque widget a son apparence : le formulaire s'affiche partout pareil.
+        assert!(apparence(&relu, "Observations internes").contains(" re S"));
+        // Les champs créés se remplissent comme les autres.
+        remplir(
+            &mut relu,
+            &[
+                ("Code postal".into(), texte("75001")),
+                ("Accord".into(), texte("Yes")),
+                ("Civilité".into(), texte("Monsieur")),
+                ("Ville".into(), texte("Pointe-Noire")),
+            ],
+        )
+        .unwrap();
+        let rempli = formulaire(&relu);
+        assert_eq!(champ(&rempli, "Code postal").valeur, texte("75001"));
+        assert_eq!(champ(&rempli, "Accord").valeur, texte("Yes"));
+        assert_eq!(champ(&rempli, "Civilité").valeur, texte("Monsieur"));
+        assert_eq!(champ(&rempli, "Ville").valeur, texte("Pointe-Noire"));
+    }
+
+    #[test]
+    fn ajoute_des_champs_a_un_formulaire_et_sur_une_page_tournee() {
+        let mut document = charge(&pdf_formulaire());
+        let avant = formulaire(&document).champs.len();
+        let premiere = *document.get_pages().get(&1).unwrap();
+        document
+            .get_dictionary_mut(premiere)
+            .unwrap()
+            .set("Rotate", 90);
+        let champs = vec![nouveau(
+            0,
+            zone(500.0, 60.0, 120.0, 18.0),
+            SorteNouvelle::Texte,
+            "Salarie.Nom",
+        )];
+        // Le point séparerait les parties du nom ; le nom ainsi fait est libre.
+        assert_eq!(
+            creer_champs(&mut document, &champs).unwrap(),
+            ["Salarie Nom"]
+        );
+        let lu = formulaire(&charge(&ecrire(document).unwrap()));
+        assert_eq!(lu.champs.len(), avant + 1);
+        let nouveau = champ(&lu, "Salarie Nom");
+        // Sur la page tournée (842 × 595 à l'écran), le champ est où on l'a posé, droit.
+        assert_eq!(place(&nouveau.widgets[0]), (0, [500.0, 60.0, 120.0, 18.0]));
+    }
+
+    #[test]
+    fn enregistre_les_champs_crees_depuis_le_lecteur() {
+        let chemin = fichier_temporaire(
+            "formulaire-cree",
+            "Fiche.pdf",
+            &crate::essais::pdf_herite(1, "Fiche"),
+        );
+        let annotation: crate::annotations::Annotation = serde_json::from_str(
+            r#"{"sorte":"nouveauChamp","page":0,"zone":{"x":72,"y":120,"largeur":200,"hauteur":20},"genre":"texte","nom":"Nom","obligatoire":true}"#,
+        )
+        .unwrap();
+        let sortie = chemin.replace(".pdf", " - formulaire.pdf");
+        crate::operations::annoter_pdf(
+            &chemin,
+            std::slice::from_ref(&annotation),
+            &sortie,
+            false,
+            None,
+        )
+        .unwrap();
+        let lu = formulaire(&charge(&std::fs::read(&sortie).unwrap()));
+        assert_eq!(lu.champs.len(), 1);
+        assert!(champ(&lu, "Nom").obligatoire);
+        // Pas sur un PDF signé : sa signature signalerait une modification.
+        let identite =
+            crate::essais::Identite::autorite(crate::essais::CleEssai::p256("formulaire"), "Essai");
+        let signe = crate::essais::pdf_signe(&crate::essais::PdfSigne {
+            signataire: &identite,
+            autres: Vec::new(),
+            sous_filtre: "adbe.pkcs7.detached",
+            date: 1_795_000_000,
+            horodatage: None,
+            certification: None,
+            horodatage_du_document: false,
+        });
+        let chemin = fichier_temporaire("formulaire-cree", "Contrat signé.pdf", &signe);
+        let erreur = crate::operations::annoter_pdf(
+            &chemin,
+            &[annotation],
+            &chemin.replace(".pdf", " - formulaire.pdf"),
+            false,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            erreur.message.contains("signé numériquement"),
+            "{}",
+            erreur.message
+        );
     }
 }

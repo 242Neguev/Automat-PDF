@@ -56,6 +56,7 @@ mod pixels;
 mod police;
 mod police_origine;
 mod powershell;
+mod preparation;
 mod recherche_dossier;
 mod rendu;
 mod securite;
@@ -276,6 +277,7 @@ pub fn run() {
             commandes::ouvrir_piece_jointe,
             commandes::commentaires_pdf,
             commandes::formulaire_pdf,
+            commandes::detecter_champs,
             commandes::signatures_pdf,
             commandes::version_signee,
             commandes::retoucher_lecture,

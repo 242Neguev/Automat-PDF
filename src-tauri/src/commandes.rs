@@ -458,6 +458,21 @@ pub async fn formulaire_pdf(chemin: String) -> Result<Formulaire, Erreur> {
     en_arriere_plan(move || operations::formulaire_pdf(&chemin)).await
 }
 
+/// Les champs que les pages d'un PDF proposent pour en faire un formulaire (1.0.0) : lignes à
+/// remplir, cases vides d'un tableau, cadres, cases à cocher ; rien n'est écrit dans le PDF.
+#[tauri::command]
+pub async fn detecter_champs(
+    chemin: String,
+) -> Result<Vec<crate::preparation::ChampPropose>, Erreur> {
+    en_arriere_plan(move || {
+        crate::preparation::detecter(
+            crate::memoire::origine(&chemin)?,
+            &operations::nom_de(&chemin),
+        )
+    })
+    .await
+}
+
 /// Les signatures numériques d'un PDF, vérifiées.
 #[tauri::command]
 pub async fn signatures_pdf(chemin: String) -> Result<Vec<SignaturePdf>, Erreur> {

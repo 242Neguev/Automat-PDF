@@ -79,15 +79,11 @@ export function demanderOutil(outil: string, fichiers: string[]) {
 export const LECTURE_DEMANDEE = "automat-pdf:lecture-demandee";
 
 /**
- * Ce qu'un outil demande au lecteur : le PDF, ce qu'il faut y chercher, et l'occurrence à montrer
- * (sa page, à partir de 0, et son rang dans la page, comme le lecteur les compte).
+ * Ce qu'un outil demande au lecteur : un PDF à un passage (Rechercher dans des PDF : ce qu'il faut y
+ * chercher, et l'occurrence à montrer, sa page à partir de 0 et son rang dans la page, comme le
+ * lecteur les compte) ; ou un PDF à ouvrir en mode « Formulaire » (Créer un formulaire).
  */
-export interface DemandeLecture {
-  chemin: string;
-  recherche: string;
-  page: number;
-  rang: number;
-}
+export type DemandeLecture = { sorte: "passage"; chemin: string; recherche: string; page: number; rang: number } | { sorte: "formulaire"; chemin: string };
 
 /** Fait ouvrir un PDF dans le lecteur, la recherche faite, à l'occurrence donnée. */
 export function demanderLecture(demande: DemandeLecture) {

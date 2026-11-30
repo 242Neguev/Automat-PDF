@@ -16,6 +16,7 @@ import {
   IconExternalLink,
   IconFileText,
   IconFolder,
+  IconForms,
   IconLayoutSidebar,
   IconMaximize,
   IconPencil,
@@ -58,6 +59,7 @@ import {
   ouvrirLien,
   commentairesPdf,
   formulairePdf,
+  detecterChamps,
   retoucherLecture,
   enregistrerLecture,
   sembleNumerise,
@@ -82,8 +84,10 @@ import { echelleAjustee, hautAffiche, premiereDeRangee, rangees, tourner, transf
 import {
   annuler,
   appliquer,
+  estChampNeuf,
   HISTORIQUE_VIDE,
   nomAnnote,
+  nomFormulaire,
   nomTexteReconnu,
   nombreDeModifications,
   nomRempli,
@@ -97,6 +101,7 @@ import {
   valeursChamps,
   zoneDe,
   type Annotation,
+  type ChampNeuf,
   type Historique,
   type Teinte,
   type ValeurChamp,
@@ -107,6 +112,7 @@ import { aCote, dossierDe, nomDe } from "../../donnees/chemins";
 import { basculer, choixPourLeCoeur, nombreDeCalques, visibilitesDOrigine, type Visibilites } from "../../donnees/calques";
 import { nomDeFichierSur } from "../../donnees/piecesJointes";
 import { initialesDe, remplissable, signable } from "../../donnees/formulaire";
+import { boutonSuivant, deplacer, depuisPropositions, nouveauChamp, premiereErreur } from "../../donnees/champsNeufs";
 import { signaturesDeLaPage } from "../../donnees/signatures";
 import { zoneDansCadre, type SignatureChoisie } from "../../donnees/signature";
 import { motsCouverts, occurrences, type Occurrence } from "../../donnees/recherche-texte";
@@ -121,6 +127,7 @@ import { signalerErreur } from "../commun/signalerErreur";
 import { ZoneDepot } from "../commun/ZoneFichier";
 import { BarreAnnotations, CoucheAnnotations, type ImageChargee, type OutilAnnotation, type ReglagesCommentaires } from "./Annotations";
 import { BarreCapture, CoucheCapture, type QualiteCapture, type TravailCapture } from "./Capture";
+import { BarreChamps, CoucheChamps, PanneauChamps, type ChampExistant, type OutilChamp } from "./Preparer";
 import ListeCommentaires from "./Commentaires";
 import { BandeauFormulaire, CoucheFormulaire } from "./Formulaire";
 import FenetreSignature from "./FenetreSignature";
@@ -295,6 +302,13 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   const [imagesChargees, setImagesChargees] = useState<Record<string, ImageChargee>>({});
   const [enregistrement, setEnregistrement] = useState(false);
   /**
+   * Créer un formulaire (1.0.0) : le mode « Formulaire », l'outil (une sorte de champ, ou choisir),
+   * la détection des champs en cours. Les champs à créer sont des annotations de l'historique.
+   */
+  const [preparer, setPreparer] = useState(false);
+  const [outilChamp, setOutilChamp] = useState<OutilChamp>("selection");
+  const [detection, setDetection] = useState(false);
+  /**
    * Capturer une zone (0.9.0) : le mode, le cadre tracé et sa page, le nombre de ses mots (null : pas
    * encore lus), la qualité de l'image, le travail en cours, et la dernière capture enregistrée.
    */
@@ -308,7 +322,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   const [menuImage, setMenuImage] = useState<{ page: number; image: PlaceImage; x: number; y: number } | null>(null);
   /** Le PDF annoté (ou le formulaire rempli) qui vient d'être enregistré, et qui s'affiche. */
   const [enregistre, setEnregistre] = useState<string | null>(null);
-  const [sorteEnregistree, setSorteEnregistree] = useState<"annote" | "rempli" | "signe">("annote");
+  const [sorteEnregistree, setSorteEnregistree] = useState<"annote" | "rempli" | "signe" | "formulaire">("annote");
   /** Formulaire du PDF (0.7.0) : ses champs tels que reçus (null : pas encore lus) ; l'option « aplatir ». */
   const [formulaire, setFormulaire] = useState<FormulairePdf | null>(null);
   const [aplatir, setAplatir] = useState(false);
@@ -619,11 +633,20 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
     // montrerResultat ne lit que des références et la recherche en cours.
   }, [recherche, chemin]);
 
-  // Un outil (Rechercher dans des PDF) demande ce PDF à un passage : la recherche est faite, puis
-  // l'occurrence montrée, une fois le document lu.
+  // Un outil demande ce PDF : à un passage (Rechercher dans des PDF), la recherche faite, puis
+  // l'occurrence montrée, une fois le document lu ; ou pour en faire un formulaire.
   useEffect(() => {
     if (!demande || demande.numero === demandeSuivie.current || demande.chemin !== chemin || !formats) return;
     demandeSuivie.current = demande.numero;
+    if (demande.sorte === "formulaire") {
+      // « Créer un formulaire » : le PDF s'ouvre en mode « Formulaire ».
+      setAnnoter(false);
+      setCapturer(false);
+      setSelection(null);
+      setOutilChamp("selection");
+      setPreparer(true);
+      return;
+    }
     const voulue = { page: demande.page, rang: demande.rang };
     if (recherche === demande.recherche && resultats) {
       // La même recherche, déjà faite : on va à l'occurrence.
@@ -760,6 +783,61 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   function poser(annotation: Annotation) {
     ajouterAnnotation(annotation);
     if (annotation.sorte === "signature") setOutil("selection");
+  }
+
+  // Créer un formulaire : les champs à créer, et ceux que le PDF a déjà (montrés en gris, page par page).
+  const champsNeufs = useMemo(() => annotations.filter(estChampNeuf), [annotations]);
+  const nomsExistants = useMemo(() => formulaire?.champs.map((champ) => champ.nom) ?? [], [formulaire]);
+  const existantsParPage = useMemo(() => {
+    const parPage = new Map<number, ChampExistant[]>();
+    for (const champ of formulaire?.champs ?? [])
+      for (const widget of champ.widgets) {
+        const liste = parPage.get(widget.page) ?? [];
+        liste.push({ nom: champ.nom, zone: { x: widget.x, y: widget.y, largeur: widget.largeur, hauteur: widget.hauteur } });
+        parPage.set(widget.page, liste);
+      }
+    return parPage;
+  }, [formulaire]);
+  /** Mène à un champ à créer (son haut au tiers de la zone) et le choisit. */
+  function allerAuChamp(champ: ChampNeuf) {
+    setSelection(champ.id);
+    const tiers = (defilement.current?.clientHeight ?? 0) / 3;
+    const format = formats?.[champ.page];
+    allerA(champ.page, format ? Math.max(0, hautAffiche(format, champ.zone.x, champ.zone.y, rotation) * echelle - tiers) : 0);
+  }
+  /** Un champ de la sorte de l'outil, posé à cette place : choisi aussitôt, l'outil revient à « Choisir ». */
+  function poserChamp(page: number, zone: Zone) {
+    if (outilChamp === "selection") return;
+    const champ = nouveauChamp(outilChamp, page, zone, champsNeufs, nomsExistants);
+    ajouterAnnotation(champ);
+    setSelection(champ.id);
+    setOutilChamp("selection");
+  }
+  /** Un bouton de plus dans le groupe d'un bouton radio. */
+  function ajouterBouton(radio: ChampNeuf) {
+    const format = formats?.[radio.page];
+    if (!format) return;
+    const bouton = boutonSuivant(radio, champsNeufs, format);
+    ajouterAnnotation(bouton);
+    setSelection(bouton.id);
+  }
+  /** Les champs que les pages proposent, ajoutés d'un coup (une étape à annuler) ; sans doublon. */
+  async function detecter() {
+    if (!chemin) return;
+    setDetection(true);
+    try {
+      const ajoutes = depuisPropositions(await detecterChamps(chemin), champsNeufs, nomsExistants);
+      if (ajoutes.length > 0) {
+        changerHistorique((h) => appliquer(h, [...h.present, ...ajoutes]));
+        setSelection(null);
+        setOutilChamp("selection");
+        notifications.show({ color: "teal", title: t.champs.detectes(ajoutes.length), message: t.champs.detectesDetail, autoClose: 8000 });
+      } else notifications.show({ color: "orange", title: t.champs.aucunDetecte, message: t.champs.aucunDetecteDetail, autoClose: 9000 });
+    } catch (e) {
+      signalerErreur(e);
+    } finally {
+      setDetection(false);
+    }
   }
 
   /** Un champ du formulaire rempli : une étape de l'historique (annuler, rétablir). */
@@ -944,8 +1022,16 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
    */
   async function enregistrer(avecAplatir = false) {
     if (!chemin || (annotations.length === 0 && !avecAplatir)) return;
+    const bloquant = premiereErreur(annotations.filter(estChampNeuf), nomsExistants);
+    if (bloquant) {
+      setAnnoter(false);
+      setPreparer(true);
+      allerAuChamp(bloquant.champ);
+      notifications.show({ color: "orange", title: t.champs.erreurs.titre, message: `« ${bloquant.champ.champ.nom.trim() || "…"} » : ${t.champs.erreurs[bloquant.erreur]}`, autoClose: 9000 });
+      return;
+    }
     const sorte = sorteDEnregistrement(annotations);
-    const nom = (sorte === "signe" ? nomSigne : sorte === "rempli" ? nomRempli : nomAnnote)(nomDe(chemin));
+    const nom = (sorte === "formulaire" ? nomFormulaire : sorte === "signe" ? nomSigne : sorte === "rempli" ? nomRempli : nomAnnote)(nomDe(chemin));
     const sortie = await save({ defaultPath: aCote(chemin, nom), filters: [{ name: t.filtre, extensions: ["pdf"] }] });
     if (!sortie) return;
     if (memeFichier(sortie, chemin)) {
@@ -970,6 +1056,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       }
       setSelection(null);
       setAnnoter(false);
+      setPreparer(false);
       setAplatir(false);
       setSorteEnregistree(sorte);
       setEnregistre(sortie);
@@ -1015,11 +1102,24 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   // Capturer : l'éditeur et la capture ne vont pas ensemble ; un autre document (la capture
   // enregistrée qu'on ouvre, un autre onglet) se lit normalement.
   useEffect(() => {
-    if (annoter) setCapturer(false);
+    if (annoter) {
+      setCapturer(false);
+      setPreparer(false);
+    }
   }, [annoter]);
+  useEffect(() => {
+    if (capturer) setPreparer(false);
+  }, [capturer]);
+  useEffect(() => {
+    if (preparer) {
+      setAnnoter(false);
+      setCapturer(false);
+    }
+  }, [preparer]);
   useEffect(() => {
     setCapturer(false);
     setCapture(null);
+    setPreparer(false);
   }, [chemin]);
   useEffect(() => {
     if (!capturer) setCapture(null);
@@ -1140,9 +1240,10 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   }
 
   // Raccourcis de l'éditeur (et d'un formulaire) : annuler, rétablir ; dans l'éditeur, supprimer
-  // l'annotation choisie. Pas pendant une saisie.
+  // l'annotation choisie ; en mode « Formulaire », supprimer ou décaler le champ choisi. Pas pendant
+  // une saisie.
   useEffect(() => {
-    if (!actif || pleinEcran || !(annoter || aFormulaire)) return;
+    if (!actif || pleinEcran || !(annoter || preparer || aFormulaire)) return;
     const touche = (evenement: KeyboardEvent) => {
       const cible = evenement.target as HTMLElement | null;
       if (cible && (cible.tagName === "INPUT" || cible.tagName === "TEXTAREA" || cible.tagName === "SELECT" || cible.isContentEditable)) return;
@@ -1150,9 +1251,21 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       const lettre = evenement.key.toLowerCase();
       if (commande && lettre === "z") remonter(evenement.shiftKey ? "retablir" : "annuler");
       else if (commande && lettre === "y") remonter("retablir");
-      else if (annoter && (evenement.key === "Delete" || evenement.key === "Backspace") && selection) supprimerAnnotation(selection);
+      else if ((annoter || preparer) && (evenement.key === "Delete" || evenement.key === "Backspace") && selection) supprimerAnnotation(selection);
       else if (annoter && evenement.key === "Escape") setSelection(null);
-      else return;
+      else if (preparer && evenement.key === "Escape") {
+        if (selection) setSelection(null);
+        else setPreparer(false);
+      } else if (preparer && selection && evenement.key.startsWith("Arrow")) {
+        // Les flèches décalent le champ choisi d'un point (de dix avec Maj).
+        const champ = champsNeufs.find((c) => c.id === selection);
+        const format = champ && formats?.[champ.page];
+        if (!champ || !format) return;
+        const pas = evenement.shiftKey ? 10 : 1;
+        const dx = evenement.key === "ArrowLeft" ? -pas : evenement.key === "ArrowRight" ? pas : 0;
+        const dy = evenement.key === "ArrowUp" ? -pas : evenement.key === "ArrowDown" ? pas : 0;
+        modifierAnnotation({ ...champ, zone: deplacer(champ.zone, dx, dy, format) });
+      } else return;
       evenement.preventDefault();
     };
     window.addEventListener("keydown", touche);
@@ -1217,7 +1330,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   const nombre = formats?.length ?? 0;
   const details = [formats ? t.pages(nombre) : null, taille].filter(Boolean).join(" · ");
   /** Annotations et retouches de commentaires en cours (les champs remplis se comptent à part). */
-  const nombreAnnotations = nombreDeModifications(annotations.filter((a) => a.sorte !== "champ"));
+  const nombreAnnotations = nombreDeModifications(annotations.filter((a) => a.sorte !== "champ" && !estChampNeuf(a)));
   const occurrenceActuelle = resultats && resultats.length > 0 ? resultats[actuel] : null;
   const aSignets = (navigation?.signets.length ?? 0) > 0;
   // Le panneau de gauche : les pages, et ce que le PDF a en plus (signets, pièces jointes, calques).
@@ -1303,6 +1416,25 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
               data-capturer
             >
               {t.capture.bouton}
+            </Button>
+          </Tooltip>
+          <Tooltip label={t.champs.boutonAide} multiline w={300}>
+            <Button
+              radius="xl"
+              color="eau"
+              variant={preparer ? "filled" : "light"}
+              leftSection={<IconForms size={17} stroke={1.8} />}
+              rightSection={!preparer && champsNeufs.length > 0 ? <Badge size="sm" circle color="orange">{champsNeufs.length}</Badge> : undefined}
+              onClick={() => {
+                setSelection(null);
+                setOutilChamp("selection");
+                setPreparer((avant) => !avant);
+              }}
+              disabled={!formats}
+              aria-pressed={preparer}
+              data-preparer
+            >
+              {t.champs.bouton}
             </Button>
           </Tooltip>
           <Tooltip label={t.vignettes}>
@@ -1488,6 +1620,30 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
           onTerminer={() => setCapturer(false)}
         />
       )}
+      {preparer && formats && (
+        <BarreChamps
+          outil={outilChamp}
+          onOutil={(nouvel) => {
+            setOutilChamp(nouvel);
+            if (nouvel !== "selection") setSelection(null);
+          }}
+          detection={detection}
+          onDetecter={() => void detecter()}
+          peutAnnuler={historique.passe.length > 0}
+          peutRetablir={historique.futur.length > 0}
+          onAnnuler={() => remonter("annuler")}
+          onRetablir={() => remonter("retablir")}
+          selection={selection !== null && champsNeufs.some((champ) => champ.id === selection)}
+          onSupprimer={() => selection && supprimerAnnotation(selection)}
+          nombre={champsNeufs.length}
+          enregistrement={enregistrement}
+          onEnregistrer={() => void enregistrer()}
+          onTerminer={() => {
+            setPreparer(false);
+            setSelection(null);
+          }}
+        />
+      )}
       {pieceEnregistree && (
         <Alert color="teal" icon={<IconCircleCheck size={20} />} title={pieceEnregistree.titre} withCloseButton onClose={() => setPieceEnregistree(null)} py={8} data-piece-enregistree>
           <Group justify="space-between" gap="sm" wrap="wrap">
@@ -1535,7 +1691,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
         <Alert
           color="teal"
           icon={<IconCircleCheck size={20} />}
-          title={sorteEnregistree === "rempli" ? t.formulaire.enregistre : sorteEnregistree === "signe" ? t.signature.enregistre : t.annotation.enregistre}
+          title={sorteEnregistree === "formulaire" ? t.champs.enregistre : sorteEnregistree === "rempli" ? t.formulaire.enregistre : sorteEnregistree === "signe" ? t.signature.enregistre : t.annotation.enregistre}
           withCloseButton
           onClose={() => setEnregistre(null)}
           py={8}
@@ -1787,12 +1943,12 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                       racine={defilement.current}
                       requete={resultats && resultats.length > 0 ? recherche : ""}
                       rangActuel={occurrenceActuelle?.page === index ? occurrenceActuelle.rang : -1}
-                      liens={annoter || capturer ? undefined : navigation?.liens[index]}
+                      liens={annoter || capturer || preparer ? undefined : navigation?.liens[index]}
                       onLien={(lien) => suivreLien(lien.destination, lien.adresse)}
-                      piecesJointes={annoter || capturer ? undefined : navigation?.piecesJointes.filter((piece) => piece.page === index && piece.zone)}
+                      piecesJointes={annoter || capturer || preparer ? undefined : navigation?.piecesJointes.filter((piece) => piece.page === index && piece.zone)}
                       onPieceJointe={montrerPieceJointe}
                       formulaire={
-                        !annoter && champsSurLesPages.some((champ) => champ.widgets.some((w) => w.page === index))
+                        !annoter && !preparer && champsSurLesPages.some((champ) => champ.widgets.some((w) => w.page === index))
                           ? (versionImage) => (
                               <CoucheFormulaire
                                 page={index}
@@ -1815,8 +1971,26 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                       refPage={(element) => {
                         pages.current[index] = element;
                       }}
-                      onMenuImage={annoter || capturer ? undefined : (image, point) => setMenuImage({ page: index, image, ...point })}
+                      onMenuImage={annoter || capturer || preparer ? undefined : (image, point) => setMenuImage({ page: index, image, ...point })}
                       imageMontree={menuImage?.page === index ? menuImage.image : null}
+                      coucheChamps={
+                        preparer || champsNeufs.some((champ) => champ.page === index) ? (
+                          <CoucheChamps
+                            page={index}
+                            format={formats[index]}
+                            echelle={echelle}
+                            rotation={rotation}
+                            champs={champsNeufs.filter((champ) => champ.page === index)}
+                            existants={preparer ? (existantsParPage.get(index) ?? []) : []}
+                            actif={preparer}
+                            outil={outilChamp}
+                            selection={selection}
+                            onSelection={setSelection}
+                            onPoser={poserChamp}
+                            onModifier={modifierAnnotation}
+                          />
+                        ) : undefined
+                      }
                       coucheCapture={
                         capturer ? (
                           <CoucheCapture
@@ -1869,9 +2043,20 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
           )}
         </Box>
 
-        {/* En annotation, la liste des commentaires ; sinon les outils qui s'appliquent à ce PDF : des
-            cartes de verre, avec la pastille de leur groupe. */}
-        {annoter ? (
+        {/* En mode « Formulaire », les champs à créer et leurs réglages ; en annotation, la liste des
+            commentaires ; sinon les outils qui s'appliquent à ce PDF : des cartes de verre, avec la
+            pastille de leur groupe. */}
+        {preparer ? (
+          <PanneauChamps
+            champs={champsNeufs}
+            existants={nomsExistants}
+            selection={selection}
+            onSelection={allerAuChamp}
+            onModifier={modifierAnnotation}
+            onSupprimer={supprimerAnnotation}
+            onAjouterBouton={ajouterBouton}
+          />
+        ) : annoter ? (
           <ListeCommentaires
             annotations={annotations}
             existants={existants ?? []}
@@ -2010,6 +2195,8 @@ interface PropsPage {
   formulaire?: (versionImage: number) => ReactNode;
   /** Signatures numériques visibles sur la page : un clic les vérifie. */
   coucheSignatures?: ReactNode;
+  /** Créer un formulaire : la couche des champs à créer, au-dessus des annotations. */
+  coucheChamps?: ReactNode;
   /** Capturer une zone : la couche où se trace le cadre, au-dessus de tout le reste. */
   coucheCapture?: ReactNode;
   /** Clic droit sur une image de la page (en lecture) : l'image et la place du pointeur. */
@@ -2023,7 +2210,7 @@ interface PropsPage {
  * de l'écran. Les mots, invisibles, se sélectionnent et se copient ; ceux que la recherche trouve sont
  * surlignés.
  */
-function PageLecteur({ chemin, index, format, echelle, rotation, version, racine, requete, rangActuel, refPage, couche, liens, onLien, piecesJointes, onPieceJointe, formulaire, coucheSignatures, coucheCapture, onMenuImage, imageMontree }: PropsPage) {
+function PageLecteur({ chemin, index, format, echelle, rotation, version, racine, requete, rangActuel, refPage, couche, liens, onLien, piecesJointes, onPieceJointe, formulaire, coucheSignatures, coucheChamps, coucheCapture, onMenuImage, imageMontree }: PropsPage) {
   const boite = useRef<HTMLDivElement | null>(null);
   const [proche, setProche] = useState(false);
   /** L'image affichée, et la version du PDF qu'elle montre. */
@@ -2181,6 +2368,7 @@ function PageLecteur({ chemin, index, format, echelle, rotation, version, racine
         {formulaire?.(image?.version ?? -1)}
         {coucheSignatures}
         {couche?.(mots)}
+        {coucheChamps}
         {imageMontree && (
           <div
             className="cadre-image"

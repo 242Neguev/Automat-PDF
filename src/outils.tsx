@@ -16,6 +16,7 @@ import {
   IconFileTypeTxt,
   IconFileTypeXls,
   IconFolderSearch,
+  IconForms,
   IconLayersIntersect,
   IconLayoutColumns,
   IconLayoutGrid,
@@ -36,6 +37,7 @@ import {
 } from "@tabler/icons-react";
 import type { Teinte } from "./theme";
 import Caviarder from "./pages/annoter/Caviarder";
+import CreerFormulaire from "./pages/annoter/CreerFormulaire";
 import NumerosTampon from "./pages/annoter/NumerosTampon";
 import SignatureCachet from "./pages/annoter/SignatureCachet";
 import type { SorteFichier } from "./pages/commun/reception";
@@ -120,6 +122,7 @@ export const GROUPES: Groupe[] = [
     outils: [
       { cle: "marques", icone: IconNumbers, page: NumerosTampon, accepte: ["pdf"] },
       { cle: "signature", icone: IconSignature, page: SignatureCachet, accepte: ["pdf", "image"] },
+      { cle: "formulaire", icone: IconForms, page: CreerFormulaire, accepte: ["pdf"] },
     ],
   },
   {

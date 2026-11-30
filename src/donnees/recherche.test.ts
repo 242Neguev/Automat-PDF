@@ -95,6 +95,14 @@ describe("recherche d'une tâche", () => {
     expect(trouver("pdf en word")).toEqual(["pdfEnWord"]);
   });
 
+  it("mène à la création d'un formulaire", () => {
+    for (const recherche of ["créer un formulaire", "formulaire à remplir", "ajouter des champs", "case à cocher", "liste déroulante", "rendre un pdf remplissable"]) {
+      expect(trouver(recherche)?.[0], recherche).toBe("formulaire");
+    }
+    // Les signatures restent l'affaire de « Signature ou cachet ».
+    expect(trouver("insérer une signature")).toEqual(["signature"]);
+  });
+
   it("accepte un début de mot et un pluriel", () => {
     expect(trouver("sign")).toEqual(["signature"]);
     expect(trouver("signatures")).toEqual(["signature"]);

@@ -16,7 +16,7 @@ use hayro::hayro_interpret::{
     TransformExt, interpret_page,
 };
 use hayro::hayro_syntax::object::Name;
-use hayro::vello_cpu::kurbo::{Affine, BezPath, Point, Rect};
+use hayro::vello_cpu::kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use lopdf::Object;
 
 use crate::docx::Format;
@@ -74,8 +74,29 @@ pub enum Images {
     Places,
     /// Dans leur définition d'origine (Enregistrer l'image, Extraire les images).
     Origine,
-    /// Aucune : le texte seul (PDF en Excel).
+    /// Aucune : le texte seul, et les traits (`Page::traits`) : PDF en Excel, les champs proposés
+    /// pour un formulaire.
     Aucune,
+}
+
+/// Un trait simple de la page (relevé en `Images::Aucune`) : un segment horizontal ou vertical
+/// (souligné, ligne où écrire, bord d'une case de tableau, barre pleine très fine), ou un cadre
+/// tracé ; sa boîte, en points de la page affichée depuis son coin en haut à gauche.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Trait {
+    pub sorte: SorteTrait,
+    pub gauche: f64,
+    pub haut: f64,
+    pub droite: f64,
+    pub bas: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SorteTrait {
+    Horizontal,
+    Vertical,
+    /// Le contour d'un rectangle (coins arrondis compris).
+    Cadre,
 }
 
 /// Une page : son format affiché (points), ses caractères et ses images.
@@ -88,6 +109,8 @@ pub struct Page {
     /// Ce qui ne se reprend pas en texte ni en image : tracés (dessins, cadres), caractères sans
     /// équivalent Unicode. Une page qui n'a que cela est reprise en image.
     pub autres_traces: usize,
+    /// Ses traits simples, en `Images::Aucune` seulement.
+    pub traits: Vec<Trait>,
 }
 
 /// Images déjà encodées, d'après leur clé : une même image (logo) revient souvent sur chaque page.
@@ -228,9 +251,123 @@ fn encoder(image: &RasterImage<'_>, cible: (u32, u32)) -> Option<(Arc<Vec<u8>>, 
     png.map(|octets| (Arc::new(octets), Format::Png))
 }
 
+/// Traits relevés au plus sur une page : un plan ou une carte en a des milliers, sans champ à remplir.
+const TRAITS_MAX: usize = 20_000;
+/// Épaisseur, en points, au-dessous de laquelle un rectangle plein est un trait.
+const TRAIT_FIN: f64 = 2.5;
+
+/// Les traits simples d'un tracé, en points de la page affichée : chaque sous-chemin fait de
+/// segments horizontaux ou verticaux (un trait, un cadre, une barre pleine très fine), ou un cadre
+/// aux coins arrondis.
+fn relever_traits(
+    traits: &mut Vec<Trait>,
+    chemin: &BezPath,
+    transformation: Affine,
+    mode: &DrawMode,
+) {
+    let trace = match mode {
+        DrawMode::Fill(_) => false,
+        DrawMode::Stroke(_) | DrawMode::FillAndStroke(..) => true,
+        DrawMode::Invisible => return,
+    };
+    let mut points: Vec<Point> = Vec::new();
+    let mut courbe = false;
+    let mut ferme = false;
+    for element in chemin.elements() {
+        match *element {
+            PathEl::MoveTo(point) => {
+                classer(traits, &points, courbe, ferme, trace);
+                points.clear();
+                courbe = false;
+                ferme = false;
+                points.push(transformation * point);
+            }
+            PathEl::LineTo(point) => points.push(transformation * point),
+            PathEl::QuadTo(controle, point) => {
+                courbe = true;
+                points.extend([controle, point].map(|p| transformation * p));
+            }
+            PathEl::CurveTo(premier, second, point) => {
+                courbe = true;
+                points.extend([premier, second, point].map(|p| transformation * p));
+            }
+            PathEl::ClosePath => ferme = true,
+        }
+    }
+    classer(traits, &points, courbe, ferme, trace);
+}
+
+/// Range un sous-chemin parmi les traits, s'il en est un ; `trace` : il est tracé (sinon rempli).
+fn classer(traits: &mut Vec<Trait>, points: &[Point], courbe: bool, ferme: bool, trace: bool) {
+    if points.len() < 2 || traits.len() >= TRAITS_MAX {
+        return;
+    }
+    let gauche = points.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+    let droite = points.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    let haut = points.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    let bas = points.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+    if !(gauche.is_finite() && droite.is_finite() && haut.is_finite() && bas.is_finite()) {
+        return;
+    }
+    let (largeur, hauteur) = (droite - gauche, bas - haut);
+    let trait_ = |sorte| Trait {
+        sorte,
+        gauche,
+        haut,
+        droite,
+        bas,
+    };
+    let horizontal = |a: &Point, b: &Point| (a.y - b.y).abs() < 0.5;
+    let vertical = |a: &Point, b: &Point| (a.x - b.x).abs() < 0.5;
+    let droits = !courbe
+        && points
+            .windows(2)
+            .all(|deux| horizontal(&deux[0], &deux[1]) || vertical(&deux[0], &deux[1]));
+    let boucle = ferme || (points.len() >= 4 && points[0].distance(points[points.len() - 1]) < 0.5);
+    if !boucle {
+        // Des segments tracés, chacun pour lui.
+        if trace && !courbe {
+            for deux in points.windows(2) {
+                let (a, b) = (deux[0], deux[1]);
+                let segment = Trait {
+                    sorte: SorteTrait::Horizontal,
+                    gauche: a.x.min(b.x),
+                    haut: a.y.min(b.y),
+                    droite: a.x.max(b.x),
+                    bas: a.y.max(b.y),
+                };
+                if horizontal(&a, &b) && (a.x - b.x).abs() >= 3.0 {
+                    traits.push(segment);
+                } else if vertical(&a, &b) && (a.y - b.y).abs() >= 3.0 {
+                    traits.push(Trait {
+                        sorte: SorteTrait::Vertical,
+                        ..segment
+                    });
+                }
+            }
+        }
+        return;
+    }
+    if !(droits || (courbe && trace)) {
+        return;
+    }
+    // Un rectangle plein très fin est un trait ; un rectangle tracé, un cadre ; un grand
+    // rectangle plein sans contour (un fond) n'en est pas un.
+    if largeur <= TRAIT_FIN && hauteur >= 3.0 {
+        traits.push(trait_(SorteTrait::Vertical));
+    } else if hauteur <= TRAIT_FIN && largeur >= 3.0 {
+        traits.push(trait_(SorteTrait::Horizontal));
+    } else if trace && largeur >= 3.0 && hauteur >= 3.0 {
+        traits.push(trait_(SorteTrait::Cadre));
+    }
+}
+
 impl<'a> Device<'a> for Releve<'_> {
-    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {
+    fn draw_path(&mut self, chemin: &BezPath, proprietes: DrawProps<'a>, mode: &DrawMode) {
         self.page.autres_traces += 1;
+        if self.images == Images::Aucune {
+            relever_traits(&mut self.page.traits, chemin, proprietes.transform, mode);
+        }
     }
     fn push_clip_path(&mut self, _: &ClipPath) {}
     fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}

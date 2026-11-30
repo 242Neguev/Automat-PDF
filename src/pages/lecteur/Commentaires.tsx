@@ -22,7 +22,7 @@ import {
   IconUnderline,
 } from "@tabler/icons-react";
 import type { CommentairePdf } from "../../coeur";
-import { estRetouche, TAMPONS, zoneDe, type Annotation, type Zone } from "../../donnees/annotations";
+import { estChampNeuf, estRetouche, TAMPONS, zoneDe, type Annotation, type Zone } from "../../donnees/annotations";
 import { textes } from "../../textes";
 import { couleur, iconeDe } from "./Annotations";
 
@@ -73,6 +73,7 @@ function resume(annotation: Annotation): { titre: string; detail: string | null 
     case "suppression":
     case "retouche":
     case "champ":
+    case "nouveauChamp":
       return { titre: "", detail: null };
   }
 }
@@ -145,7 +146,7 @@ export default function ListeCommentaires(props: Props) {
           }),
         ),
       ...annotations
-        .filter((annotation) => !estRetouche(annotation))
+        .filter((annotation) => !estRetouche(annotation) && !estChampNeuf(annotation))
         .map((annotation): Entree => ({ genre: "ici", cle: annotation.id, page: annotation.page, zone: zoneDe(annotation), annotation })),
     ];
     return liste.sort(avant);

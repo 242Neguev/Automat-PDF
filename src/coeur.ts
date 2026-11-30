@@ -587,6 +587,24 @@ export interface FormulairePdf {
 /** Les champs du formulaire d'un PDF, d'après son contenu d'origine. */
 export const formulairePdf = (chemin: string) => invoke<FormulairePdf>("formulaire_pdf", { chemin });
 
+/**
+ * Un champ que la page propose pour en faire un formulaire (1.0.0) : une ligne à remplir, la case vide
+ * d'un tableau, un cadre, une case à cocher ; sa place en points de la page affichée, et son nom,
+ * tiré du texte voisin.
+ */
+export interface ChampPropose {
+  page: number;
+  x: number;
+  y: number;
+  largeur: number;
+  hauteur: number;
+  sorte: "texte" | "case" | "signature";
+  nom: string;
+  multiligne: boolean;
+}
+/** Les champs que les pages du PDF proposent ; rien n'est écrit dans le PDF. */
+export const detecterChamps = (chemin: string) => invoke<ChampPropose[]>("detecter_champs", { chemin });
+
 /** Ce que le système (Windows, macOS) dit du certificat d'une signature numérique. */
 export type ConfianceCertificat = "reconnue" | "nonReconnue" | "horsValidite" | "revoquee" | "inconnue";
 

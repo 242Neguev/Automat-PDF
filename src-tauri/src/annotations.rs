@@ -24,6 +24,7 @@ use std::f64::consts::FRAC_PI_6;
 
 use crate::caviardage::{self, Nettoyage, Rect, Retire};
 use crate::erreur::Erreur;
+use crate::formulaires;
 use crate::geometrie::{Cadre, Matrice, boite};
 use crate::images::ImagePdf;
 use crate::marques::{self, Placement};
@@ -264,6 +265,10 @@ pub enum Annotation {
         #[serde(default)]
         initiales: bool,
     },
+    /// Champ de formulaire à créer (1.0.0) : ni dessiné ni posé ici, mais ajouté au formulaire du
+    /// PDF par `formulaires::creer_champs`.
+    #[serde(rename = "nouveauChamp")]
+    NouveauChamp(formulaires::NouveauChamp),
 }
 
 impl Annotation {
@@ -281,6 +286,7 @@ impl Annotation {
             | Annotation::Dessin { page, .. }
             | Annotation::Tampon { page, .. }
             | Annotation::Signature { page, .. } => *page,
+            Annotation::NouveauChamp(champ) => champ.page,
         }
     }
 }
@@ -1639,8 +1645,10 @@ pub(crate) fn annoter(
                 (trace, *teinte, *initiales),
                 pages_intactes,
             )?,
-            // Déjà faits, avant le reste.
-            Annotation::Correction { .. } | Annotation::Blanc { .. } => {}
+            // Déjà faits, avant le reste ; les champs créés, par `formulaires::creer_champs`.
+            Annotation::Correction { .. }
+            | Annotation::Blanc { .. }
+            | Annotation::NouveauChamp(_) => {}
         }
     }
     Ok(())

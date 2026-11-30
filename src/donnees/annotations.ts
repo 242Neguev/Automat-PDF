@@ -14,6 +14,35 @@ export const TEINTES_TRAIT: Teinte[] = ["rouge", "marine", "noir"];
  */
 export type ValeurChamp = string | string[];
 
+/** Sorte d'un champ à créer (1.0.0) : texte, case à cocher, bouton radio, liste déroulante, signature. */
+export type GenreChamp = "texte" | "case" | "radio" | "liste" | "signature";
+
+/**
+ * Les réglages d'un champ à créer (1.0.0) : son nom (les boutons radio d'un même groupe ont le
+ * même), et ce que sa sorte demande. Le cœur les reçoit tels quels (formulaires::NouveauChamp).
+ */
+export interface ReglagesChamp {
+  genre: GenreChamp;
+  nom: string;
+  multiligne: boolean;
+  obligatoire: boolean;
+  /** Taille du texte, en points ; 0 : automatique. */
+  taille: number;
+  /** 0 : à gauche ; 1 : centré ; 2 : à droite. */
+  alignement: 0 | 1 | 2;
+  longueurMax: number | null;
+  /** Une case par caractère (avec `longueurMax`). */
+  peigne: boolean;
+  /** Les options d'une liste déroulante. */
+  options: string[];
+  /** Liste où l'on peut aussi écrire sa propre valeur. */
+  saisieLibre: boolean;
+  /** La valeur d'un bouton radio dans son groupe. */
+  valeur: string;
+  /** Le cadre du champ est dessiné (sinon la page montre déjà où écrire). */
+  bordure: boolean;
+}
+
 /**
  * Signature ou initiales dessinées à la main (0.7.0) : les traits, en fractions de leur boîte (0 à
  * 1 ; y vers le bas), et l'épaisseur du trait, en fraction de sa hauteur. La boîte a pour largeur
@@ -130,7 +159,13 @@ export type Annotation =
   /** Champ du formulaire (`nom` : son nom complet) rempli (0.7.0). */
   | { id: string; sorte: "champ"; page: number; nom: string; valeur: ValeurChamp }
   /** Signature ou initiales dessinées (0.7.0), posées dans la zone. */
-  | { id: string; sorte: "signature"; page: number; zone: Zone; trace: Trace; teinte: Teinte; initiales: boolean };
+  | { id: string; sorte: "signature"; page: number; zone: Zone; trace: Trace; teinte: Teinte; initiales: boolean }
+  /** Champ de formulaire à créer (1.0.0), à sa place sur la page. */
+  | { id: string; sorte: "nouveauChamp"; page: number; zone: Zone; champ: ReglagesChamp };
+
+/** Un champ à créer (1.0.0). */
+export type ChampNeuf = Annotation & { sorte: "nouveauChamp" };
+export const estChampNeuf = (annotation: Annotation): annotation is ChampNeuf => annotation.sorte === "nouveauChamp";
 
 /**
  * Les retouches du PDF lui-même (ses commentaires supprimés ou changés, ses champs remplis) : une
@@ -153,6 +188,8 @@ export function pourLeCoeur(annotations: Annotation[]) {
       return true;
     })
     .map((annotation) => {
+      // Les réglages d'un champ à créer, à plat, comme le cœur les lit.
+      if (annotation.sorte === "nouveauChamp") return { sorte: annotation.sorte, page: annotation.page, zone: annotation.zone, ...annotation.champ };
       if (annotation.sorte === "correction") {
         const { id: _id, ancien: _ancien, ...reste } = annotation;
         return reste;
@@ -353,6 +390,12 @@ export function nomTexteReconnu(nom: string): string {
   return `${base} - texte reconnu.pdf`;
 }
 
+/** Nom proposé pour le PDF devenu formulaire : « Fiche.pdf » → « Fiche - formulaire.pdf ». */
+export function nomFormulaire(nom: string): string {
+  const base = nom.replace(/\.pdf$/i, "");
+  return `${base} - formulaire.pdf`;
+}
+
 /** Nom proposé pour le PDF signé : « Contrat.pdf » → « Contrat - signé.pdf ». */
 export function nomSigne(nom: string): string {
   const base = nom.replace(/\.pdf$/i, "");
@@ -360,10 +403,12 @@ export function nomSigne(nom: string): string {
 }
 
 /**
- * Ce qu'est le PDF à enregistrer, pour son nom : signé (seulement des signatures), rempli (des champs
- * du formulaire, signés ou non), ou annoté (dès qu'il y a autre chose).
+ * Ce qu'est le PDF à enregistrer, pour son nom : un formulaire (des champs créés), signé (seulement
+ * des signatures), rempli (des champs du formulaire, signés ou non), ou annoté (dès qu'il y a autre
+ * chose).
  */
-export function sorteDEnregistrement(annotations: Annotation[]): "signe" | "rempli" | "annote" {
+export function sorteDEnregistrement(annotations: Annotation[]): "formulaire" | "signe" | "rempli" | "annote" {
+  if (annotations.some(estChampNeuf)) return "formulaire";
   if (annotations.length > 0 && annotations.every((a) => a.sorte === "signature")) return "signe";
   if (annotations.some((a) => a.sorte === "champ") && annotations.every((a) => a.sorte === "champ" || a.sorte === "signature")) return "rempli";
   return "annote";
@@ -416,6 +461,7 @@ export function zoneDe(annotation: Annotation): Zone {
     case "correction":
     case "tampon":
     case "signature":
+    case "nouveauChamp":
       return annotation.zone;
     case "note":
       return { x: annotation.x, y: annotation.y, largeur: 20, hauteur: 20 };

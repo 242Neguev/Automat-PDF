@@ -621,6 +621,24 @@ pub fn annoter_pdf(
     // Un PDF signé numériquement est enregistré à la suite de sa version signée, ses pages
     // inchangées autant que possible : ses signatures restent valables.
     let signe = retouches.is_some() && !aplatir && signatures::a_des_signatures(&base, &octets);
+    // Les champs créés (1.0.0) rejoignent le formulaire du PDF ; pas celui d'un PDF signé, dont la
+    // signature signalerait alors une modification.
+    let nouveaux: Vec<formulaires::NouveauChamp> = annotations
+        .iter()
+        .filter_map(|annotation| match annotation {
+            Annotation::NouveauChamp(champ) => Some(champ.clone()),
+            _ => None,
+        })
+        .collect();
+    if !nouveaux.is_empty() {
+        if signatures::a_des_signatures(&base, &octets) {
+            return Err(Erreur::simple(
+                "Ce PDF est signé numériquement : y ajouter des champs ferait signaler une \
+                 modification de ce qui a été signé. Créez le formulaire sur la version non signée.",
+            ));
+        }
+        formulaires::creer_champs(&mut document, &nouveaux)?;
+    }
     annotations::annoter(
         &mut document,
         annotations,

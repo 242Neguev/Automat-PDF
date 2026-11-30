@@ -119,6 +119,8 @@ const OUTIL_DE: Record<Annotation["sorte"], OutilAnnotation> = {
   suppression: "gomme",
   retouche: "texte",
   champ: "texte",
+  // Champ à créer : posé par le mode « Formulaire », jamais par un outil d'annotation.
+  nouveauChamp: "selection",
 };
 
 /** L'icône d'une annotation (celle de son outil, ou de sa forme), pour la liste des commentaires. */
@@ -431,6 +433,7 @@ function decaler(annotation: Annotation, dx: number, dy: number): Annotation {
     case "blanc":
     case "tampon":
     case "signature":
+    case "nouveauChamp":
       return { ...annotation, zone: { ...annotation.zone, x: annotation.zone.x + dx, y: annotation.zone.y + dy } };
     case "forme":
       return { ...annotation, debut: point(annotation.debut), fin: point(annotation.fin) };
@@ -941,10 +944,12 @@ export function CoucheAnnotations(props: PropsCouche) {
           </div>
         );
       }
-      // Commentaire du PDF supprimé ou changé, champ rempli : le cœur redessine la page.
+      // Commentaire du PDF supprimé ou changé, champ rempli : le cœur redessine la page ; un champ
+      // à créer se montre dans la couche des champs (Preparer.tsx).
       case "suppression":
       case "retouche":
       case "champ":
+      case "nouveauChamp":
         return null;
     }
   }

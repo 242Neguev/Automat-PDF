@@ -1390,3 +1390,152 @@ textarea.champ-pdf__saisie {
   background: rgba(30, 110, 114, 0.16);
   outline: 1px solid rgba(30, 110, 114, 0.5);
 }
+
+/* Créer un formulaire (1.0.0) : sur la page, les champs à créer (cadre teinté, nom au-dessus,
+   poignées du champ choisi) et, en gris, ceux que le PDF a déjà ; à droite, la liste des champs. */
+.couche-champs {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  touch-action: none;
+}
+.couche-champs[data-actif] {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.couche-champs[data-outil="selection"] {
+  cursor: default;
+}
+.champ-neuf {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--mantine-color-eau-6);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--mantine-color-eau-6) 10%, transparent);
+}
+.couche-champs[data-actif] .champ-neuf {
+  cursor: move;
+}
+.champ-neuf[data-choisi] {
+  border: 2px solid var(--mantine-color-eau-6);
+  background: color-mix(in srgb, var(--mantine-color-eau-6) 18%, transparent);
+}
+.champ-neuf--trace {
+  border-style: solid;
+  pointer-events: none;
+}
+.champ-neuf__nom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 4px;
+  border-radius: 0 0 4px 0;
+  background: color-mix(in srgb, var(--mantine-color-eau-6) 82%, transparent);
+  color: white;
+  font-size: 9.5px;
+  line-height: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.champ-neuf__signe {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 70%;
+  height: 70%;
+  max-width: 20px;
+  max-height: 20px;
+  transform: translate(-50%, -50%);
+  color: var(--mantine-color-eau-7);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.champ-neuf__signe--droite {
+  left: auto;
+  right: 3px;
+  transform: translateY(-50%);
+}
+.champ-neuf__signe--gauche {
+  left: 5px;
+  transform: translateY(-50%);
+}
+.poignee-champ {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--mantine-color-eau-7);
+  border-radius: 2px;
+  background: white;
+}
+.poignee-champ[data-poignee="no"] {
+  top: -5px;
+  left: -5px;
+  cursor: nwse-resize;
+}
+.poignee-champ[data-poignee="n"] {
+  top: -5px;
+  left: calc(50% - 5px);
+  cursor: ns-resize;
+}
+.poignee-champ[data-poignee="ne"] {
+  top: -5px;
+  right: -5px;
+  cursor: nesw-resize;
+}
+.poignee-champ[data-poignee="e"] {
+  top: calc(50% - 5px);
+  right: -5px;
+  cursor: ew-resize;
+}
+.poignee-champ[data-poignee="se"] {
+  right: -5px;
+  bottom: -5px;
+  cursor: nwse-resize;
+}
+.poignee-champ[data-poignee="s"] {
+  bottom: -5px;
+  left: calc(50% - 5px);
+  cursor: ns-resize;
+}
+.poignee-champ[data-poignee="so"] {
+  bottom: -5px;
+  left: -5px;
+  cursor: nesw-resize;
+}
+.poignee-champ[data-poignee="o"] {
+  top: calc(50% - 5px);
+  left: -5px;
+  cursor: ew-resize;
+}
+.champ-existant {
+  position: absolute;
+  border: 1px dashed rgba(110, 118, 130, 0.85);
+  border-radius: 2px;
+  background: rgba(110, 118, 130, 0.08);
+  pointer-events: none;
+}
+.panneau-champs {
+  width: 300px;
+  flex-shrink: 0;
+  overflow: auto;
+}
+.ligne-champ {
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--mantine-radius-sm);
+  color: inherit;
+}
+.ligne-champ:hover,
+.ligne-champ:focus-visible {
+  background-color: var(--automat-survol-fond);
+}
+.ligne-champ[data-choisi] {
+  background-color: color-mix(in srgb, var(--mantine-color-eau-6) 14%, transparent);
+}
+.ligne-champ[data-erreur] {
+  color: var(--mantine-color-red-7);
+}

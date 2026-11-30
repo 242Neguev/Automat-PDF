@@ -64,7 +64,7 @@ function PdfTrouve({ chemin, trouves, requete, dossier }: { chemin: string; trou
   const montres = tous ? trouves.passages : trouves.passages.slice(0, PASSAGES_MONTRES);
   const reste = trouves.passages.length - montres.length;
   const ou = sousDossier(dossier, chemin);
-  const lire = (passage: PassageTrouve) => demanderLecture({ chemin, recherche: requete, page: passage.page, rang: passage.rang });
+  const lire = (passage: PassageTrouve) => demanderLecture({ sorte: "passage", chemin, recherche: requete, page: passage.page, rang: passage.rang });
   return (
     <Paper withBorder p="sm" data-pdf-trouve={nomDe(chemin)}>
       <Group justify="space-between" wrap="nowrap" gap="sm">
