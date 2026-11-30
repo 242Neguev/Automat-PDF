@@ -1,5 +1,5 @@
 //! Signer avec un certificat (1.0.0) : une signature numérique au format PAdES (ETSI EN 319 142,
-//! niveau B-B, ou B-T horodatée), que reconnaissent Acrobat et tous les lecteurs de PDF.
+//! niveau B-B, ou B-T horodatée), que vérifient Acrobat et les autres lecteurs de PDF.
 //!
 //! - **Le certificat** et sa clé viennent d'un fichier .p12 ou .pfx (`pkcs12.rs`) : RSA, ou ECDSA
 //!   P-256 et P-384.

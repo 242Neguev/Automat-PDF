@@ -49,6 +49,7 @@ L'installateur Windows (`.exe`) et l'image disque Mac (`.dmg`, une seule pour le
 | **PDF-22** | **Les scans deviennent du texte**, gratuit, sur l'ordinateur et sans Internet : **reconnaissance du texte** (OCR) par le moteur du système (Windows.Media.Ocr sous Windows, Vision sur Mac), en français et en anglais, posée invisible sous l'image de chaque page ; dans le **lecteur** (bandeau « Ce PDF semble numérisé », texte reconnu en mémoire, recherche et copie aussitôt, « … - texte reconnu.pdf » enregistré à part), dans **Séparer par personne** (bulletins scannés) et dans l'outil **Reconnaître le texte** (plusieurs PDF d'un coup) ; **Numériser** depuis le scanner, branché ou sur le réseau (vitre ou chargeur, recto verso, couleur, gris ou noir et blanc, 150 à 600 ppp ; pages tournées, retirées, remises dans l'ordre ; PDF à la taille réelle des pages, cherchable), par ImageCaptureCore sur Mac et Windows.Devices.Scanners (WIA) sous Windows ; **PDF en texte** (fichiers .txt : lignes de la page, colonnes séparées par des tabulations, texte des scans reconnu) ; moteur d'affichage hayro 0.9, les pages numérisées affichées plus vite | ✅ |
 | **PDF-23** | **Prendre dans un PDF ce dont on a besoin**, gratuit : **Extraire des pages** en les voyant (vignettes à cocher, la page choisie en grand à côté, flèches ; Maj + clic ou numéros tapés, « 2, 5-7 » ; en un PDF, « … - page 3.pdf », ou un PDF par page ; depuis le lecteur, la page lue déjà choisie ; le même choix dans **PDF en images**, et **Agrandir** dans Organiser) ; **Capturer** une partie d'une page dans le lecteur (un cadre tracé, la page assombrie autour : **copier** l'image ou le texte, **enregistrer** en PNG ou JPG de 150 à 600 ppp, ou en **PDF** qui ne garde que le cadre, texte compris, le reste vraiment retiré) ; les **photos** du PDF dans leur qualité d'origine (**clic droit** sur une image : enregistrer, copier ; outil **Extraire les images**, plusieurs PDF, chaque image une fois, JPEG tel quel, sinon PNG avec sa transparence, petites images laissées) ; **Recadrer les pages** (un cadre tracé ou ajusté au contenu, pour toutes les pages choisies, ou chaque page à son contenu ; hors du cadre, retiré ; signets et liens gardés) ; presse-papiers du système par arboard | ✅ |
 | **PDF-24** | **Protéger, archiver, mettre en forme**, gratuit : **Rechercher et masquer** dans Masquer des passages (un mot, une liste de noms séparés par « ; », les téléphones, les e-mails, les IBAN et RIB, les numéros de sécurité sociale, dans tout le document, la recherche gardée d'un PDF à l'autre ; passages encadrés, un clic en laisse un visible ; caractères retirés du fichier) ; **Informations cachées** (auteur, logiciel, dates, métadonnées XMP, pièces jointes, scripts et actions automatiques, calques masqués, anciennes versions, données des logiciels ; au choix commentaires, liens et signets ; « … - nettoyé.pdf ») ; **Organiser** : pages blanches, pages remplacées par celles d'un autre PDF ; **Numéros et filigrane** (nouveau nom de Numéros et tampon) : en-tête et pied de page (texte, numéro, date, nom du fichier), **numérotation Bates** continuée d'un PDF à l'autre, **filigrane libre** (texte ou image, transparence, inclinaison, sous ou sur le texte) ; **Archiver en PDF/A** (PDF/A-2b, ou PDF/A-3b avec les pièces jointes ; polices incorporées, profil de couleur, métadonnées XMP ; une page dont la police manque enregistrée en image, son texte gardé ; conformité vérifiée avec veraPDF dans les essais) ; **Corriger** dans la **police du document** quand elle a toutes les lettres (même objet de police, même espacement des lettres ; dit pendant la frappe ; mot validé dessiné tel qu'il sera enregistré) ; dans le lecteur, **pièces jointes** (un PDF joint ouvert dans un onglet ; enregistrer une pièce jointe ou toutes ; trombone cliquable sur sa page ; jamais lancées) et **calques** (montrés ou masqués à l'affichage, dans la recherche et à l'impression, le fichier inchangé ; groupes exclusifs, calques verrouillés) | ✅ |
+| **PDF-25** | **Le bureau complet** (1.0.0), gratuit : **Comparer deux PDF**, dans un nouveau groupe, **Relire** (différences mot à mot : modifié, ajouté, supprimé, déplacé ; les deux versions côte à côte, page par page, surlignées ; la nouvelle version annotée, « … - différences.pdf » ; en-têtes et pieds de page répétés laissés de côté ; texte des scans reconnu en mémoire) ; **Rechercher dans des PDF** (tout un dossier et ses sous-dossiers, sans tenir compte des majuscules, des accents ni des espaces en trop ; chaque passage avec sa page et le texte autour ; un clic ouvre le PDF dans le lecteur, sur ce passage ; texte gardé en mémoire pour les recherches suivantes) ; **traitement par lot** (Compresser, Mot de passe, Numéros et filigrane, Archiver en PDF/A sur plusieurs PDF ou tout un dossier ; rien d'écrasé ; un PDF en échec n'arrête pas les autres ; compte rendu PDF par PDF ; numéros Bates qui se suivent d'un PDF au suivant) ; **PDF en Excel**, sans Excel (colonnes des tableaux reconstituées ; montants, pourcentages et dates en vrais nombres, affichés comme dans le PDF, devise comprise ; codes, téléphones et IBAN gardés en texte ; une feuille par page ou une seule ; scans reconnus) ; **Créer un formulaire** (places à remplir détectées : lignes, pointillés, cases de tableau, cadres, cases à cocher, ligne de signature, nommées d'après le texte voisin ; champs tracés à la main : texte, case à cocher, boutons radio, liste déroulante, signature ; déplacés, agrandis, réglés ; « … - formulaire.pdf ») ; **Signer avec un certificat** (PAdES, certificat `.p12` ou `.pfx` lu sans OpenSSL, mot de passe jamais gardé ; signature visible placée à la souris, avec la signature manuscrite gardée, ou dans un champ de signature, ou invisible ; plusieurs PDF d'un coup ; horodatage RFC 3161 facultatif par DigiCert ; signatures vérifiées par le lecteur et par OpenSSL) | ✅ |
 
 ## Développer (Mac ou Windows)
 
@@ -189,6 +190,10 @@ src-tauri/               Cœur Rust (Tauri)
                          telles quelles, liens internes vers des pages écartées retirés ; PDF signé
                          enregistré par une révision ajoutée à la suite (ses signatures restent valables)
   src/rendu.rs           Pages rendues en images (vignettes, aperçus, export PNG/JPG) par hayro, en Rust
+  src/capture.rs         Capturer une zone d'une page : son image, à copier ou à enregistrer (PNG, JPG), ou un
+                         PDF qui ne garde qu'elle (le reste de la page vraiment retiré)
+  src/images_pdf.rs      Images d'un PDF dans leur définition d'origine : une (clic droit dans le lecteur) ou
+                         toutes (« Extraire les images ») ; JPEG repris tels quels, les autres en PNG
   src/texte.rs           Texte des pages lu par hayro : lignes, mots et colonnes reconstitués d'après les positions ;
                          mots placés d'une page, pour la couche de texte du lecteur
   src/mesures.rs         Mesures du rendu (test lancé à la main, en version optimisée) : ouverture et dessin d'un gros PDF
@@ -203,6 +208,11 @@ src-tauri/               Cœur Rust (Tauri)
   src/pdf_en_word.rs     PDF en Word sans Word : lignes, paragraphes, colonnes et images remis en page
   src/pdf_en_texte.rs    PDF en texte : le texte des pages dans des fichiers .txt (lignes de la page, colonnes
                          séparées par des tabulations) ; celui des pages numérisées reconnu en mémoire
+  src/pdf_en_excel.rs    PDF en Excel : une ligne de la feuille par ligne de texte, colonnes des tableaux mises
+                         en commun, montants, pourcentages et dates en vrais nombres (affichés comme dans le
+                         PDF)
+  src/xlsx.rs            Classeur Excel (XLSX) écrit directement : feuilles, textes, nombres et dates avec leur
+                         format, gras, largeur des colonnes
   src/contenu.rs         Contenu des pages lu par hayro : caractères (police, taille, couleur), images
   src/docx.rs            Document Word (DOCX) écrit directement : sections, paragraphes, taquets, images
   src/libreoffice.rs     LibreOffice trouvé (registre, dossiers des programmes), ou installé par winget
@@ -222,12 +232,23 @@ src-tauri/               Cœur Rust (Tauri)
                          réécrits), correcteur blanc
   src/commentaires.rs    Commentaires d'un PDF reçu : listés (auteur, date, texte, place), supprimés ou
                          changés (avec leur bulle et leurs réponses)
+  src/comparaison.rs     Comparer deux PDF : texte ajouté, supprimé, modifié ou déplacé, mot à mot, avec sa
+                         place sur les pages des deux versions ; pages mises en regard
+  src/recherche_dossier.rs Rechercher dans les PDF d'un dossier (sous-dossiers compris) : passages, page et
+                         texte autour, trouvés comme dans le lecteur ; texte des pages gardé en mémoire
   src/formulaires.rs     Formulaires PDF : champs lus (place sur la page), remplis (valeur et apparence),
                          aplatis ; champs de signature
+  src/preparation.rs     Créer un formulaire : places à remplir détectées (lignes, pointillés, cases d'un
+                         tableau, cadres, cases à cocher), nommées d'après le texte voisin
   src/signatures.rs      Signatures numériques d'un PDF reçu : plages signées, version signée, ce qui a
                          changé depuis (révisions comparées objet par objet)
   src/cms.rs             Signatures CMS : ASN.1 (DER et BER), certificats X.509, empreintes et signatures
                          RSA, RSA-PSS et ECDSA vérifiées (RustCrypto), horodatages
+  src/signer.rs          Signer avec un certificat (PAdES) : signature CMS à la façon CAdES, champ et apparence,
+                         révision ajoutée à la suite, horodatage RFC 3161
+  src/pkcs12.rs          Certificat et clé d'un fichier .p12 ou .pfx (PKCS #12), lus sans OpenSSL : mot de passe
+                         contrôlé, PBES2 (AES, 3DES) et anciens chiffrements
+  src/der.rs             Écriture DER (ASN.1) : signature CMS, ses attributs, demande d'horodatage
   src/confiance.rs       Certificat d'une signature jugé par le système (magasin de Windows, trousseau de
                          macOS), sans Internet
   src/ocr.rs             Reconnaissance du texte des scans (OCR) par le moteur du système, hors ligne
@@ -235,17 +256,33 @@ src-tauri/               Cœur Rust (Tauri)
                          posée mot par mot sur l'image des pages
   src/volume.rs          Volume traité à la fois : le point de contrôle des opérations sur un lot de
                          documents (sans plafond pour l'instant)
+  src/lot.rs             Traitement par lot : compresser, protéger ou retirer le mot de passe, numéroter et
+                         marquer, archiver en PDF/A, signer ; plusieurs PDF, rien d'écrasé, un échec n'arrête
+                         pas les autres
   src/numerisation.rs    Numériser depuis le scanner : ImageCaptureCore (Mac), Windows.Devices.Scanners
                          (WIA, Windows) ; pages en images dans le cache, puis PDF à leur taille réelle,
                          texte reconnu si demandé. examples/numeriser.rs : numériser depuis le terminal
+  src/pieces_jointes.rs  Pièces jointes d'un PDF, pour le lecteur : liste, contenu enregistré, PDF joint ouvert
+                         ; jamais lancées
+  src/calques.rs         Calques d'un PDF, pour le lecteur : liste, visibilité, affichage choisi appliqué à une
+                         copie en mémoire
+  src/informations_cachees.rs Informations cachées : inventaire (métadonnées, pièces jointes, scripts, calques
+                         masqués, anciennes versions…) et retrait de ce qui est choisi
   src/navigation.rs      Signets et liens d'un PDF ; adresses de sites et d'e-mails seules ouvertes
   src/impression.rs      Impression : PDFKit (Mac) ; imprimantes, réglages du pilote et pages par GDI (Windows)
   src/lecteur_defaut.rs  Lecteur de PDF par défaut : qui ouvre les PDF, fenêtre de choix du système
   src/pixels.rs          Pixels des images (8 bits) : noircis (caviardage) ou blanchis (correcteur), réduits pour la compression
   src/securite.rs        Mot de passe : chiffrement AES-256 et droits, ou protection retirée
   src/compression.rs     Compression : images ramenées à la résolution utile, objets en double fusionnés
+  src/pdfa.rs            Archiver en PDF/A (2b, ou 3b avec les pièces jointes) : métadonnées XMP, profil de
+                         couleur, polices incorporées ; une page sans sa police enregistrée en image, son texte
+                         gardé
+  src/icc.rs             Profils de couleur ICC écrits ici (sRGB, CMJN simple), pour le PDF/A
   src/geometrie.rs       Matrices, cadre visible et repère de la page affichée (rotation comprise)
   src/police.rs          Helvetica standard en codage WinAnsi (accents), largeurs pour aligner
+  src/police_origine.rs  Nouveau texte écrit dans une police du PDF (corriger dans la police d'origine) : codes,
+                         glyphes et largeurs lus par hayro-font
+  src/codages.rs         Codages des polices simples : le nom du glyphe de chaque code (ISO 32000-1, annexe D)
   src/memoire.rs         Derniers PDF ouverts gardés en mémoire pour les vignettes ; PDF déchiffré avec son
                          mot de passe, ou retouché (commentaires), en mémoire seulement
   src/fichiers.rs        Lecture contrôlée des fichiers choisis, écriture des dossiers de résultats
@@ -289,7 +326,7 @@ Les installateurs seront signés gratuitement par [SignPath Foundation](https://
 ### Confidentialité (Privacy policy)
 
 Automat-PDF ne transmet aucune information à d'autres systèmes en réseau, sauf à la demande expresse de l'utilisateur ou de la personne qui l'installe ou l'utilise, avec une seule exception : la recherche des mises à jour, qui n'envoie rien sur l'utilisateur ni sur ses fichiers et se désactive dans « À propos ».
-*This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, with one exception: the update check, which sends no data about the user or their files and can be turned off in "About". Anonymous usage statistics are sent only if the user opts in when asked at first launch, and can be turned off at any time in "About". They are received on behalf of Eau sèche by the website of SI-Tech Global Consulting, hosted by LWS; IP addresses are not stored; each signal is kept for 13 months, and an installation's record is deleted 24 months after its last signal. To have yours deleted, write to dev@sitech-global.com.*
+*This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it, with one exception: the update check, which sends no data about the user or their files and can be turned off in "About". Anonymous usage statistics are sent only if the user opts in when asked at first launch, and can be turned off at any time in "About". When the user asks for a timestamp on a digital signature, only a hash of the signature is sent to DigiCert's timestamp authority. They are received on behalf of Eau sèche by the website of SI-Tech Global Consulting, hosted by LWS; IP addresses are not stored; each signal is kept for 13 months, and an installation's record is deleted 24 months after its last signal. To have yours deleted, write to dev@sitech-global.com.*
 
 En pratique :
 
@@ -306,4 +343,6 @@ En pratique :
 - la reconnaissance du texte des pages numérisées (OCR) est faite sur l'ordinateur, par le moteur du système (Windows.Media.Ocr sous Windows, Vision sur Mac) : aucune page n'est envoyée ;
 - les images et le texte que l'on copie (« Capturer », clic droit sur une photo) passent par le presse-papiers de l'ordinateur, comme un copier-coller, et ne sont envoyés nulle part ;
 - masquer des passages, retirer les informations cachées et archiver en PDF/A se font sur l'ordinateur, sans rien envoyer ; une pièce jointe PDF ouverte dans le lecteur est copiée dans le dossier temporaire de l'ordinateur (« Automat-PDF/Pièces jointes »), et une pièce jointe n'est jamais lancée par Automat-PDF ;
+- comparer deux PDF, chercher dans les PDF d'un dossier (le texte lu reste en mémoire, pas sur le disque), convertir en Excel et créer un formulaire se font sur l'ordinateur, sans rien envoyer ;
+- **signer avec un certificat** se fait sur l'ordinateur : le certificat (`.p12`, `.pfx`) est lu à chaque signature, et son mot de passe n'est enregistré nulle part (seul le chemin du fichier est gardé, pour la fois suivante). **L'horodatage**, seulement s'il est coché : une empreinte SHA-256 de la signature, jamais le document ni son nom, part vers l'autorité d'horodatage de DigiCert (`http://timestamp.digicert.com`), qui renvoie la date signée ; comme pour toute page web, DigiCert voit l'adresse IP de l'ordinateur ;
 - la numérisation passe par le service du système (WIA sous Windows, ImageCaptureCore sur Mac), entre l'ordinateur et le scanner, branché ou sur le réseau local. Les pages numérisées sont gardées dans le dossier de cache de l'application, et effacées par « Tout effacer » ou au démarrage suivant.
