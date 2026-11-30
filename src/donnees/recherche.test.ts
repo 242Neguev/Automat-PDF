@@ -63,6 +63,17 @@ describe("recherche d'une tâche", () => {
     }
   });
 
+  it("mène à la comparaison de deux versions", () => {
+    for (const recherche of ["comparer deux pdf", "comparer deux contrats", "différences entre deux versions", "qu'est-ce qui a changé", "voir les différences", "voir les changements d'un devis"]) {
+      expect(trouver(recherche)?.[0], recherche).toBe("comparer");
+    }
+    // Elle ne prend la place d'aucun autre outil.
+    expect(trouver("anciennes versions")?.[0]).toBe("informationsCachees");
+    expect(trouver("deux par feuille")).toEqual(["miseEnPage"]);
+    expect(trouver("conserver un contrat")).toEqual(["pdfa"]);
+    expect(trouver("voir les pages")?.[0]).toBe("extraire");
+  });
+
   it("accepte un début de mot et un pluriel", () => {
     expect(trouver("sign")).toEqual(["signature"]);
     expect(trouver("signatures")).toEqual(["signature"]);

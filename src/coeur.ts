@@ -748,6 +748,71 @@ export interface Mot {
 /** Les mots d'une page (à partir de 0), ligne par ligne dans l'ordre de lecture. */
 export const motsPage = (chemin: string, page: number) => invoke<Mot[]>("mots_page", { chemin, page });
 
+/** Ce qui a changé d'une version d'un PDF à l'autre (outil « Comparer deux PDF »). */
+export type SorteDifference = "modification" | "ajout" | "suppression" | "deplacement";
+
+/** Un rectangle sur une page affichée (à partir de 0), en points depuis son coin en haut à gauche. */
+export interface CadreComparaison {
+  page: number;
+  x: number;
+  y: number;
+  largeur: number;
+  hauteur: number;
+}
+
+/**
+ * Une différence vue dans l'une des versions : son texte et ses cadres, un par ligne. Sans texte (un
+ * ajout vu dans l'ancienne version, une suppression dans la nouvelle) : un seul cadre, sans largeur,
+ * à l'endroit où le texte manque.
+ */
+export interface CoteDifference {
+  texte: string;
+  page: number;
+  cadres: CadreComparaison[];
+}
+
+export interface DifferenceComparaison {
+  sorte: SorteDifference;
+  avant: CoteDifference;
+  apres: CoteDifference;
+  /** Les quelques mots qui la précèdent et qui la suivent, dans la nouvelle version. */
+  contexteAvant: string;
+  contexteApres: string;
+}
+
+/** Deux pages mises en regard ; l'une manque quand une version a une page de plus à cet endroit. */
+export interface RangeeComparaison {
+  avant: number | null;
+  apres: number | null;
+}
+
+export interface Comparaison {
+  formatsAvant: FormatPage[];
+  formatsApres: FormatPage[];
+  /** Les différences, dans l'ordre de la nouvelle version (les 1 500 premières). */
+  differences: DifferenceComparaison[];
+  /** Différences trouvées en plus, non données. */
+  enPlus: number;
+  rangees: RangeeComparaison[];
+  motsAvant: number;
+  motsApres: number;
+  motsCommuns: number;
+  /** Pages sans texte (numérisées, sans texte reconnu) : rien n'y est comparé. */
+  sansTexteAvant: number[];
+  sansTexteApres: number[];
+  /** Lignes d'en-tête et de pied de page laissées de côté. */
+  entetesAvant: number;
+  entetesApres: number;
+}
+
+export interface OptionsComparaison {
+  /** Laisser de côté les en-têtes et pieds de page répétés (numéros de page, titre courant). */
+  ignorerEntetes: boolean;
+}
+
+/** Compare l'ancienne version d'un PDF (`avant`) à la nouvelle (`apres`), telles qu'elles s'affichent. */
+export const comparerPdf = (avant: string, apres: string, options: OptionsComparaison) => invoke<Comparaison>("comparer_pdf", { avant, apres, options });
+
 /** Le fichier d'une personne : ses pages (à partir de 0), et son mot de passe s'il faut le protéger. */
 export interface FichierPersonne {
   nom: string;

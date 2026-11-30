@@ -6,7 +6,9 @@ import {
   IconArrowsMinimize,
   IconCrop,
   IconEyeOff,
+  IconEyeglass,
   IconFeather,
+  IconFileDiff,
   IconFileExport,
   IconFiles,
   IconFileTypeDocx,
@@ -50,6 +52,7 @@ import MiseEnPage from "./pages/mise-en-page/MiseEnPage";
 import Compresser from "./pages/optimiser/Compresser";
 import OrganiserPdf from "./pages/organiser/OrganiserPdf";
 import RecadrerPages from "./pages/organiser/RecadrerPages";
+import Comparer from "./pages/relire/Comparer";
 import InformationsCachees from "./pages/securite/InformationsCachees";
 import MotDePasse from "./pages/securite/MotDePasse";
 import ExtrairePages from "./pages/separation/ExtrairePages";
@@ -140,6 +143,12 @@ export const GROUPES: Groupe[] = [
       { cle: "ocr", icone: IconTextScan2, page: ReconnaitreTexte, accepte: ["pdf"] },
       { cle: "pdfa", icone: IconArchive, page: PdfA, accepte: ["pdf"] },
     ],
+  },
+  {
+    cle: "relire",
+    teinte: "corail",
+    icone: IconEyeglass,
+    outils: [{ cle: "comparer", icone: IconFileDiff, page: Comparer, accepte: ["pdf"] }],
   },
 ];
 

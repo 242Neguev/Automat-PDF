@@ -8,6 +8,7 @@ mod cms;
 mod codages;
 mod commandes;
 mod commentaires;
+mod comparaison;
 mod compression;
 mod confiance;
 mod confidentialite;
@@ -287,6 +288,7 @@ pub fn run() {
             commandes::taille_fichier,
             commandes::textes_pdf,
             commandes::mots_page,
+            commandes::comparer_pdf,
             commandes::separer_par_personne,
             commandes::envoyer_par_outlook,
             commandes::envoyer_par_messagerie,

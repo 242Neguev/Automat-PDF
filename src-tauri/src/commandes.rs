@@ -569,6 +569,16 @@ pub async fn mots_page(chemin: String, page: usize) -> Result<Vec<crate::texte::
     en_arriere_plan(move || operations::mots_page(&chemin, page)).await
 }
 
+/// Compare deux versions d'un PDF : ce qui a été ajouté, supprimé, modifié ou déplacé.
+#[tauri::command]
+pub async fn comparer_pdf(
+    avant: String,
+    apres: String,
+    options: crate::comparaison::Options,
+) -> Result<crate::comparaison::Comparaison, Erreur> {
+    en_arriere_plan(move || operations::comparer_pdf(&avant, &apres, options)).await
+}
+
 /// Un PDF par personne (protégé par son mot de passe s'il en a un) ; renvoie les fichiers créés.
 #[tauri::command]
 pub async fn separer_par_personne(

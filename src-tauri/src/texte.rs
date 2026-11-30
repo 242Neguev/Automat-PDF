@@ -282,7 +282,28 @@ pub fn mots(octets: Arc<Vec<u8>>, nom: &str, page: usize) -> Result<Vec<Mot>, Er
         .get(page)
         .ok_or_else(|| Erreur::simple(format!("La page {} n'existe pas.", page + 1)))?;
     let cache = InterpreterCache::new();
-    let caracteres = relever(page, &cache, &InterpreterSettings::default());
+    Ok(en_mots(relever(
+        page,
+        &cache,
+        &InterpreterSettings::default(),
+    )))
+}
+
+/// Les mots de chaque page, ligne par ligne dans l'ordre de lecture : le PDF n'est ouvert qu'une
+/// fois (pour comparer deux versions d'un PDF).
+pub fn mots_des_pages(octets: Arc<Vec<u8>>, nom: &str) -> Result<Vec<Vec<Mot>>, Erreur> {
+    let pdf = ouvrir(octets, nom)?;
+    let cache = InterpreterCache::new();
+    let reglages = InterpreterSettings::default();
+    Ok(pdf
+        .pages()
+        .iter()
+        .map(|page| en_mots(relever(page, &cache, &reglages)))
+        .collect())
+}
+
+/// Les caractères d'une page réunis en mots, ligne par ligne dans l'ordre de lecture.
+fn en_mots(caracteres: Vec<Caractere>) -> Vec<Mot> {
     let mut mots = Vec::new();
     for ligne in grouper_en_lignes(caracteres) {
         let mut debut_ligne = true;
@@ -308,7 +329,7 @@ pub fn mots(octets: Arc<Vec<u8>>, nom: &str, page: usize) -> Result<Vec<Mot>, Er
         }
         terminer(&mut mots, &mut courant, &mut debut_ligne);
     }
-    Ok(mots)
+    mots
 }
 
 /// Ajoute le mot en cours (s'il en est un) et en commence un autre, sur la même ligne.

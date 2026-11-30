@@ -537,7 +537,7 @@ export const textes = {
     inserer: "Ajouter une colonne de la liste :",
     exemple: (exemple: string) => `Exemple : ${exemple}`,
   },
-  groupes: { pages: "Pages", assembler: "Assembler", decouper: "Découper", annoter: "Annoter", securite: "Sécurité", optimiser: "Alléger", convertir: "Convertir" },
+  groupes: { pages: "Pages", assembler: "Assembler", decouper: "Découper", annoter: "Annoter", securite: "Sécurité", optimiser: "Alléger", convertir: "Convertir", relire: "Relire" },
   outils: {
     organiser: {
       titre: "Organiser",
@@ -689,6 +689,14 @@ export const textes = {
       description: "Bulletins de paie, attestations…",
       sousTitre: "Un PDF par personne, d'après le matricule ou le nom imprimé sur chaque page ; protégé par son mot de passe et envoyé par e-mail si besoin.",
       motsCles: "bulletin bulletins paie salaire fiche fiches employé employés salarié salariés agent agents personnel attestation matricule envoyer mail distribuer",
+    },
+    comparer: {
+      titre: "Comparer deux PDF",
+      description: "Ce qui a changé d'une version à l'autre",
+      sousTitre:
+        "Voir ce qui a changé d'une version d'un document à l'autre (un contrat, un devis) : ajouts, suppressions, modifications, surlignés sur les pages côte à côte.",
+      motsCles:
+        "comparer comparaison différence différences changement changements changé changée versions version ancienne nouvelle avant après voir relire relecture vérifier révision devis avenant ajouté supprimé déplacé deux",
     },
   },
   pdf: {
@@ -1184,6 +1192,66 @@ export const textes = {
     pagesFaites: (pages: string, plusieurs: boolean) =>
       `${pages.charAt(0).toUpperCase()}${pages.slice(1)} ${plusieurs ? "ont été enregistrées" : "a été enregistrée"} en image : une police n'a pas pu être incorporée.`,
     signatureRetiree: "La copie ne porte plus de signature numérique valable : gardez aussi l'original signé.",
+  },
+  comparer: {
+    versions: { avant: "Ancienne version", apres: "Nouvelle version" },
+    invites: { avant: "Le PDF d'avant", apres: "Le PDF modifié" },
+    choisir: { avant: "Choisir l'ancienne version…", apres: "Choisir la nouvelle version…" },
+    autre: "Choisir un autre PDF…",
+    inverser: "Inverser les deux versions",
+    nombrePages: (n: number) => `${n} page${n > 1 ? "s" : ""}`,
+    memeFichier: "Choisissez deux PDF différents : c'est deux fois le même fichier.",
+    lecture: "Comparaison des deux versions…",
+    nombre: (n: number) => `${n} différence${n > 1 ? "s" : ""}`,
+    aucune: "Aucune différence de texte",
+    aucuneAide: "Le texte des deux versions est le même, mot pour mot. Seul le texte est comparé : ni les images, ni la mise en forme.",
+    filtre: "Cacher ou montrer cette sorte de différences",
+    sortes: {
+      modification: { nom: "Modifications", un: "Modifié" },
+      ajout: { nom: "Ajouts", un: "Ajouté" },
+      suppression: { nom: "Suppressions", un: "Supprimé" },
+      deplacement: { nom: "Déplacements", un: "Déplacé" },
+    },
+    ignorerEntetes: "Laisser de côté les en-têtes et pieds de page répétés",
+    ignorerEntetesAide: "Numéros de page, titre en haut des pages : une page ajoutée les change toutes.",
+    entetesIgnores: (n: number) => `${n} ligne${n > 1 ? "s" : ""} d'en-tête ou de pied de page ${n > 1 ? "laissées" : "laissée"} de côté.`,
+    sansTexte: (nom: string, pages: string, toutes: boolean) =>
+      toutes
+        ? `« ${nom} » n'a pas de texte (pages numérisées ?) : rien n'y est comparé.`
+        : `« ${nom} » : ${pages.includes(",") || pages.includes("-") ? "pages" : "page"} ${pages} sans texte (numérisées ?), rien n'y est comparé.`,
+    sansTexteAide: "Automat-PDF peut reconnaître leur texte, sur cet ordinateur, sans Internet : la comparaison est alors refaite.",
+    reconnaitre: "Reconnaître le texte",
+    reconnaissance: (lues: number, pages: number) => `Reconnaissance du texte : page ${lues} sur ${pages}…`,
+    peuEnCommun: "Ces deux PDF n'ont presque aucun texte en commun : sont-ils bien deux versions du même document ?",
+    enPlus: (n: number) => `Et ${n} autre${n > 1 ? "s" : ""} différence${n > 1 ? "s" : ""}, non ${n > 1 ? "montrées" : "montrée"} : ces deux PDF sont-ils bien deux versions du même document ?`,
+    page: (n: number) => `page ${n}`,
+    pages: (avant: number, apres: number) => (avant === apres ? `page ${apres}` : `page ${avant} → page ${apres}`),
+    deplace: (avant: number, apres: number) => (avant === apres ? `Déplacé sur la page ${apres}` : `De la page ${avant} à la page ${apres}`),
+    rangeePrecedente: "Pages précédentes",
+    rangeeSuivante: "Pages suivantes",
+    position: (rang: number, total: number) => `${rang} / ${total}`,
+    reduire: "Réduire les pages",
+    agrandir: "Agrandir les pages",
+    zoom: (facteur: number) => `${Math.round(facteur * 100)} %`,
+    precedente: "Différence précédente",
+    suivante: "Différence suivante",
+    pageDe: (version: string, page: number) => `${version} · page ${page}`,
+    sansPage: { avant: "Pas de page en regard dans l'ancienne version : celle-ci a été ajoutée.", apres: "Pas de page en regard dans la nouvelle version : celle-ci a été retirée." },
+    alt: (version: string, page: number) => `${version}, page ${page}`,
+    marque: (sorte: string, texte: string) => (texte ? `${sorte} : ${texte}` : sorte),
+    creer: "Enregistrer la version annotée…",
+    rienAAnnoter: "Aucune différence à signaler.",
+    nomFichier: (base: string) => `${base} - différences.pdf`,
+    cree: "Nouvelle version annotée enregistrée",
+    annotees: (n: number) =>
+      `${n} différence${n > 1 ? "s" : ""} ${n > 1 ? "signalées" : "signalée"} par un commentaire : le texte ajouté surligné en vert, le texte modifié en jaune (avec l'ancien), le texte déplacé en bleu, une note là où du texte a été supprimé.`,
+    nonAnnotees: (n: number) => `Les ${n} différences au-delà de la liste ne sont pas signalées.`,
+    notes: {
+      ajout: (texte: string) => `Ajouté : « ${texte} »`,
+      modification: (avant: string, apres: string) => `Modifié : « ${avant} » est devenu « ${apres} »`,
+      suppression: (texte: string) => `Supprimé : « ${texte} »`,
+      deplacement: (page: number) => `Déplacé : ce texte était à la page ${page} de l'ancienne version.`,
+    },
   },
   motDePasse: {
     modes: { proteger: "Protéger", retirer: "Retirer le mot de passe" },

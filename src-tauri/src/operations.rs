@@ -742,6 +742,21 @@ pub fn mots_page(chemin: &str, page: usize) -> Result<Vec<texte::Mot>, Erreur> {
     texte::mots(affiche(chemin)?, &nom_de(chemin), page)
 }
 
+/// Compare l'ancienne version d'un PDF (`avant`) à la nouvelle (`apres`), telles qu'elles
+/// s'affichent : le texte reconnu en mémoire dans le lecteur compte.
+pub fn comparer_pdf(
+    avant: &str,
+    apres: &str,
+    options: crate::comparaison::Options,
+) -> Result<crate::comparaison::Comparaison, Erreur> {
+    let (nom_avant, nom_apres) = (nom_de(avant), nom_de(apres));
+    let (octets_avant, octets_apres) = (affiche(avant)?, affiche(apres)?);
+    // Lus d'abord par lopdf : message clair pour un PDF protégé par mot de passe ou abîmé.
+    pdf::nombre_de_pages(&octets_avant, &nom_avant)?;
+    pdf::nombre_de_pages(&octets_apres, &nom_apres)?;
+    crate::comparaison::comparer(octets_avant, &nom_avant, octets_apres, &nom_apres, options)
+}
+
 /// Le fichier d'une personne : ses pages (comptées à partir de 0), et son mot de passe s'il faut
 /// le protéger.
 #[derive(Debug, Clone, Deserialize)]

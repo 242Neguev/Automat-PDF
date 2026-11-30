@@ -476,6 +476,89 @@ html[data-fenetre="verre"][data-mantine-color-scheme="light"] {
   background: rgba(255, 140, 0, 0.55);
   outline: 2px solid rgba(255, 120, 0, 0.9);
 }
+
+/* Comparer deux PDF : les différences posées sur les pages (ajouté en vert, supprimé en rouge,
+   modifié en ambre, déplacé en bleu), comme un surligneur ; un trait là où manque le texte de
+   l'autre version. Celle choisie dans la liste est cerclée. */
+.marque-comparaison {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+  background: var(--marque-fond);
+  box-shadow: inset 0 -2px 0 var(--marque-trait);
+  mix-blend-mode: multiply;
+}
+.marque-comparaison[data-sorte="ajout"] {
+  --marque-fond: rgba(52, 199, 89, 0.3);
+  --marque-trait: rgba(30, 130, 60, 0.85);
+}
+.marque-comparaison[data-sorte="suppression"] {
+  --marque-fond: rgba(255, 69, 58, 0.24);
+  --marque-trait: rgba(200, 30, 30, 0.85);
+}
+.marque-comparaison[data-sorte="modification"] {
+  --marque-fond: rgba(255, 184, 0, 0.36);
+  --marque-trait: rgba(190, 120, 0, 0.9);
+}
+.marque-comparaison[data-sorte="deplacement"] {
+  --marque-fond: rgba(10, 132, 255, 0.24);
+  --marque-trait: rgba(0, 95, 200, 0.85);
+}
+.marque-comparaison[data-repere] {
+  background: var(--marque-trait);
+  box-shadow: none;
+  mix-blend-mode: normal;
+}
+.marque-comparaison[data-actuelle],
+.marque-comparaison:focus-visible {
+  outline: 2px solid var(--marque-trait);
+  outline-offset: 2px;
+  z-index: 1;
+}
+/* La liste des différences : une ligne par différence ; celle choisie, de la teinte de l'outil. */
+.ligne-difference {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--mantine-radius-md);
+  color: inherit;
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+.ligne-difference:hover,
+.ligne-difference:focus-visible {
+  background-color: var(--automat-survol-fond);
+}
+.ligne-difference[data-actuelle] {
+  background-color: rgba(var(--teinte-rvb), 0.32);
+}
+.texte-ajoute,
+.texte-supprime,
+.texte-deplace {
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.texte-ajoute {
+  text-decoration: none;
+  background: rgba(52, 199, 89, 0.25);
+}
+.texte-supprime {
+  background: rgba(255, 69, 58, 0.18);
+}
+.texte-deplace {
+  background: rgba(10, 132, 255, 0.2);
+}
+.texte-contexte {
+  color: var(--mantine-color-dimmed);
+}
+/* Pas de page en regard (page ajoutée ou retirée) : une place vide. */
+.sans-page {
+  border: 2px dashed var(--automat-verre-bord);
+  border-radius: var(--mantine-radius-md);
+  background: var(--automat-encart);
+}
 .colonne-vignettes {
   width: 128px;
   flex-shrink: 0;

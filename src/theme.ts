@@ -51,6 +51,7 @@ export const TEINTES = {
   ciel: { fond: "#9ad9ff", tuile: "#6dc2f4", texte: "#05253a" },
   rose: { fond: "#ffb8d2", tuile: "#f591b8", texte: "#3a0a1e" },
   menthe: { fond: "#8eedd2", tuile: "#55d5b0", texte: "#03291f" },
+  corail: { fond: "#ffa69e", tuile: "#f5847a", texte: "#3a0e0a" },
 } as const;
 export type Teinte = keyof typeof TEINTES;
 
