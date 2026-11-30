@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aCote, dossierDe, nomDe } from "./chemins";
+import { aCote, dossierDe, memeFichier, nomDe } from "./chemins";
 
 describe("chemins", () => {
   it("donne le nom et le dossier d'un fichier", () => {
@@ -20,5 +20,10 @@ describe("chemins", () => {
     expect(aCote("/Users/rh/paie.pdf", "paie - signé.pdf")).toBe("/Users/rh/paie - signé.pdf");
     expect(aCote(undefined, "fusion.pdf")).toBe("fusion.pdf");
     expect(aCote("paie.pdf", "fusion.pdf")).toBe("fusion.pdf");
+  });
+
+  it("reconnaît le même fichier, quelles que soient ses barres et ses majuscules", () => {
+    expect(memeFichier("C:\\Paie\\Octobre.pdf", "c:/paie/octobre.PDF")).toBe(true);
+    expect(memeFichier("/Users/rh/paie.pdf", "/Users/rh/paie - LTV.pdf")).toBe(false);
   });
 });

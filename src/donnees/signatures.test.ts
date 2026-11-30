@@ -27,6 +27,7 @@ function signature(plus: Partial<SignaturePdf> = {}): SignaturePdf {
     entiere: true,
     modifications: aucune,
     fin: 1000,
+    validation: null,
     ...plus,
   };
 }

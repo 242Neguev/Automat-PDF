@@ -372,6 +372,8 @@ pub fn fichier_temporaire(dossier: &str, nom: &str, octets: &[u8]) -> String {
 
 /// Requête reçue par le serveur local : méthode, chemin, corps.
 pub type RequeteRecue = (String, String, String);
+/// Requête reçue par le serveur binaire : méthode, chemin, corps (octets).
+pub type RequeteBinaire = (String, String, Vec<u8>);
 
 /// Petit serveur HTTP sur ce PC, pour essayer un envoi sans internet.
 pub struct ServeurLocal {
@@ -404,6 +406,7 @@ pub fn serveur_local(
                 continue;
             };
             let (statut, entetes, reponse) = repondre(&methode, &chemin);
+            let corps = String::from_utf8_lossy(&corps).into_owned();
             journal.lock().unwrap().push((methode, chemin, corps));
             let _ = write!(
                 connexion,
@@ -415,7 +418,49 @@ pub fn serveur_local(
     ServeurLocal { adresse, recues }
 }
 
-fn lire_requete(connexion: &TcpStream) -> Option<RequeteRecue> {
+/// Un serveur local qui répond en octets (réponses OCSP, listes de révocation, certificats) :
+/// `repondre(méthode, chemin)` donne le statut et le corps ; les requêtes reçues sont gardées.
+pub struct ServeurBinaire {
+    /// « http://127.0.0.1:<port> »
+    pub adresse: String,
+    recues: Arc<Mutex<Vec<RequeteBinaire>>>,
+}
+
+impl ServeurBinaire {
+    pub fn requetes(&self) -> Vec<RequeteBinaire> {
+        self.recues.lock().unwrap().clone()
+    }
+}
+
+pub fn serveur_binaire(
+    repondre: impl Fn(&str, &str) -> (u16, Vec<u8>) + Send + 'static,
+) -> ServeurBinaire {
+    let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
+    let adresse = format!("http://{}", ecoute.local_addr().unwrap());
+    let recues = Arc::new(Mutex::new(Vec::new()));
+    let journal = Arc::clone(&recues);
+    std::thread::spawn(move || {
+        for connexion in ecoute.incoming() {
+            let Ok(mut connexion) = connexion else {
+                continue;
+            };
+            let Some((methode, chemin, corps)) = lire_requete(&connexion) else {
+                continue;
+            };
+            let (statut, reponse) = repondre(&methode, &chemin);
+            journal.lock().unwrap().push((methode, chemin, corps));
+            let _ = write!(
+                connexion,
+                "HTTP/1.1 {statut} Reponse\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                reponse.len()
+            );
+            let _ = connexion.write_all(&reponse);
+        }
+    });
+    ServeurBinaire { adresse, recues }
+}
+
+fn lire_requete(connexion: &TcpStream) -> Option<(String, String, Vec<u8>)> {
     let mut lecteur = BufReader::new(connexion);
     let mut premiere = String::new();
     lecteur.read_line(&mut premiere).ok()?;
@@ -438,11 +483,7 @@ fn lire_requete(connexion: &TcpStream) -> Option<RequeteRecue> {
     }
     let mut corps = vec![0; longueur];
     lecteur.read_exact(&mut corps).ok()?;
-    Some((
-        methode,
-        chemin,
-        String::from_utf8_lossy(&corps).into_owned(),
-    ))
+    Some((methode, chemin, corps))
 }
 
 // ------------------------------------------------------------------------------- Signatures numériques
@@ -462,6 +503,59 @@ pub mod der {
         }
         let references: Vec<&[u8]> = parties.iter().map(Vec::as_slice).collect();
         sequence(&references)
+    }
+}
+
+/// Les extensions des certificats d'essai : où vérifier leur révocation, où trouver leur
+/// autorité, répondant OCSP (validation à long terme, 1.1.0).
+pub mod extensions {
+    use super::der;
+
+    fn extension(oid: &str, valeur: &[u8]) -> Vec<u8> {
+        der::sequence(&[&der::oid(oid), &der::octets(valeur)])
+    }
+
+    /// Une adresse (uniformResourceIdentifier, [6]).
+    fn adresse(texte: &str) -> Vec<u8> {
+        der::tlv(0x86, texte.as_bytes())
+    }
+
+    /// Accès aux informations de l'autorité : son répondant OCSP, son certificat.
+    pub fn acces(ocsp: Option<&str>, emetteur: Option<&str>) -> Vec<u8> {
+        let mut acces = Vec::new();
+        if let Some(ocsp) = ocsp {
+            acces.push(der::sequence(&[
+                &der::oid("1.3.6.1.5.5.7.48.1"),
+                &adresse(ocsp),
+            ]));
+        }
+        if let Some(emetteur) = emetteur {
+            acces.push(der::sequence(&[
+                &der::oid("1.3.6.1.5.5.7.48.2"),
+                &adresse(emetteur),
+            ]));
+        }
+        let references: Vec<&[u8]> = acces.iter().map(Vec::as_slice).collect();
+        extension("1.3.6.1.5.5.7.1.1", &der::sequence(&references))
+    }
+
+    /// Le point de distribution de la liste de révocation.
+    pub fn liste(texte: &str) -> Vec<u8> {
+        let nom_complet = der::contexte(0, &adresse(texte));
+        let point = der::sequence(&[&der::contexte(0, &nom_complet)]);
+        extension("2.5.29.31", &der::sequence(&[&point]))
+    }
+
+    /// Un répondant OCSP délégué : l'usage étendu de la signature OCSP, et pas de contrôle de
+    /// sa propre révocation.
+    pub fn repondant_ocsp() -> Vec<Vec<u8>> {
+        vec![
+            extension(
+                "2.5.29.37",
+                &der::sequence(&[&der::oid("1.3.6.1.5.5.7.3.9")]),
+            ),
+            extension("1.3.6.1.5.5.7.48.1.5", &der::nul()),
+        ]
     }
 }
 
@@ -625,6 +719,7 @@ fn certificat_essai(
     cle_emetteur: &CleEssai,
     serie: &[u8],
     autorite: bool,
+    extensions: &[Vec<u8>],
 ) -> Vec<u8> {
     let mut parties = vec![
         der::contexte(0, &der::petit(2)),
@@ -635,14 +730,19 @@ fn certificat_essai(
         sujet.to_vec(),
         cle_sujet.spki(),
     ];
+    let mut toutes = Vec::new();
     if autorite {
         let oui = [0x01, 0x01, 0xff];
-        let contraintes = der::sequence(&[
+        toutes.push(der::sequence(&[
             &der::oid("2.5.29.19"),
             &oui,
             &der::octets(&der::sequence(&[&oui])),
-        ]);
-        parties.push(der::contexte(3, &der::sequence(&[&contraintes])));
+        ]));
+    }
+    toutes.extend(extensions.iter().cloned());
+    if !toutes.is_empty() {
+        let references: Vec<&[u8]> = toutes.iter().map(Vec::as_slice).collect();
+        parties.push(der::contexte(3, &der::sequence(&references)));
     }
     let references: Vec<&[u8]> = parties.iter().map(Vec::as_slice).collect();
     let tbs = der::sequence(&references);
@@ -655,7 +755,7 @@ impl Identite {
     pub fn autorite(cle: CleEssai, nom: &str) -> Self {
         let nom = der::nom(nom, Some("Automat-PDF (essais)"));
         let serie = vec![1];
-        let certificat = certificat_essai(&nom, &cle, &nom, &cle, &serie, true);
+        let certificat = certificat_essai(&nom, &cle, &nom, &cle, &serie, true, &[]);
         Self {
             cle,
             nom,
@@ -674,7 +774,8 @@ impl Identite {
     ) -> Self {
         let nom = der::nom(nom, organisation);
         let serie = serie.to_be_bytes().to_vec();
-        let certificat = certificat_essai(&nom, &cle, &autorite.nom, &autorite.cle, &serie, false);
+        let certificat =
+            certificat_essai(&nom, &cle, &autorite.nom, &autorite.cle, &serie, false, &[]);
         Self {
             cle,
             nom,
@@ -682,6 +783,126 @@ impl Identite {
             certificat,
         }
     }
+
+    /// Une identité émise par `autorite`, avec ces extensions ; `est_autorite` : une autorité
+    /// intermédiaire, qui émet à son tour.
+    pub fn emise_avec(
+        autorite: &Identite,
+        cle: CleEssai,
+        nom: &str,
+        serie: u64,
+        est_autorite: bool,
+        extensions: &[Vec<u8>],
+    ) -> Self {
+        let nom = der::nom(nom, Some("Automat-PDF (essais)"));
+        let serie = serie.to_be_bytes().to_vec();
+        let certificat = certificat_essai(
+            &nom,
+            &cle,
+            &autorite.nom,
+            &autorite.cle,
+            &serie,
+            est_autorite,
+            extensions,
+        );
+        Self {
+            cle,
+            nom,
+            serie,
+            certificat,
+        }
+    }
+}
+
+/// Ce qu'une réponse OCSP d'essai dit d'un certificat.
+pub enum EtatOcsp {
+    Bon,
+    /// Révoqué à cette date.
+    Revoque(i64),
+    Inconnu,
+}
+
+/// Une réponse OCSP d'essai (RFC 6960) pour le certificat de `cible`, émis par `emetteur`,
+/// signée par `repondant` (l'autorité elle-même, ou un répondant délégué dont le certificat est
+/// joint, `joints`), à la date `date` (prochaine mise à jour une semaine plus tard).
+pub fn reponse_ocsp(
+    cible: &Identite,
+    emetteur: &Identite,
+    repondant: &Identite,
+    joints: &[&[u8]],
+    etat: EtatOcsp,
+    date: i64,
+) -> Vec<u8> {
+    use sha1::Digest;
+    let sha1 = |octets: &[u8]| sha1::Sha1::digest(octets).to_vec();
+    let autorite = crate::cms::premier(&emetteur.certificat)
+        .and_then(crate::cms::certificat)
+        .unwrap();
+    let identifiant = der::sequence(&[
+        &der::sequence(&[&der::oid("1.3.14.3.2.26"), &der::nul()]),
+        &der::octets(&sha1(&emetteur.nom)),
+        &der::octets(&sha1(autorite.cle().octets)),
+        &der::entier(&cible.serie),
+    ]);
+    let etat = match etat {
+        EtatOcsp::Bon => der::tlv(0x80, &[]),
+        EtatOcsp::Revoque(quand) => der::contexte(1, &der::generalise(quand)),
+        EtatOcsp::Inconnu => der::tlv(0x82, &[]),
+    };
+    let unique = der::sequence(&[
+        &identifiant,
+        &etat,
+        &der::generalise(date),
+        &der::contexte(0, &der::generalise(date + 7 * 86_400)),
+    ]);
+    let donnees = der::sequence(&[
+        &der::contexte(1, &repondant.nom),
+        &der::generalise(date),
+        &der::sequence(&[&unique]),
+    ]);
+    let signature = repondant.cle.signer(&sha256(&donnees));
+    let mut parties = vec![donnees, repondant.cle.algorithme(), der::bits(&signature)];
+    if !joints.is_empty() {
+        parties.push(der::contexte(0, &der::sequence(&[&joints.concat()])));
+    }
+    let references: Vec<&[u8]> = parties.iter().map(Vec::as_slice).collect();
+    let basique = der::sequence(&references);
+    der::sequence(&[
+        &der::tlv(0x0a, &[0]),
+        &der::contexte(
+            0,
+            &der::sequence(&[&der::oid("1.3.6.1.5.5.7.48.1.1"), &der::octets(&basique)]),
+        ),
+    ])
+}
+
+/// Une liste de révocation d'essai (RFC 5280), signée par `autorite` : les numéros révoqués et
+/// leur date, sa date, et celle de la prochaine.
+pub fn liste_revocation(
+    autorite: &Identite,
+    revoques: &[(&[u8], i64)],
+    date: i64,
+    suivante: i64,
+) -> Vec<u8> {
+    let mut parties = vec![
+        der::petit(1),
+        autorite.cle.algorithme(),
+        autorite.nom.clone(),
+        der::utc(date),
+        der::utc(suivante),
+    ];
+    if !revoques.is_empty() {
+        let entrees: Vec<Vec<u8>> = revoques
+            .iter()
+            .map(|(serie, quand)| der::sequence(&[&der::entier(serie), &der::utc(*quand)]))
+            .collect();
+        let references: Vec<&[u8]> = entrees.iter().map(Vec::as_slice).collect();
+        parties.push(der::sequence(&references));
+    }
+    let references: Vec<&[u8]> = parties.iter().map(Vec::as_slice).collect();
+    let tbs = der::sequence(&references);
+    let signature = autorite.cle.signer(&sha256(&tbs));
+    der::sequence(&[&tbs, &autorite.cle.algorithme(), &der::bits(&signature)])
 }
 
 const DATA: &str = "1.2.840.113549.1.7.1";

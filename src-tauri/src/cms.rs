@@ -31,6 +31,15 @@ const SKI: &str = "2.5.29.14";
 const SAN: &str = "2.5.29.17";
 const USAGE_CLE: &str = "2.5.29.15";
 const USAGES_ETENDUS: &str = "2.5.29.37";
+/// Accès aux informations de l'autorité (OCSP, certificat de l'autorité) ; points de
+/// distribution des listes de révocation ; répondant OCSP qu'il ne faut pas contrôler.
+const ACCES_AUTORITE: &str = "1.3.6.1.5.5.7.1.1";
+const ACCES_OCSP: &str = "1.3.6.1.5.5.7.48.1";
+const ACCES_EMETTEUR: &str = "1.3.6.1.5.5.7.48.2";
+const POINTS_DE_DISTRIBUTION: &str = "2.5.29.31";
+const SANS_CONTROLE: &str = "1.3.6.1.5.5.7.48.1.5";
+/// Adresses gardées au plus, par sorte.
+const ADRESSES_MAX: usize = 4;
 /// Les usages étendus d'un certificat fait pour signer des documents (ceux qu'Acrobat accepte) :
 /// tout usage, protection des e-mails, signature de documents (RFC 9336), documents authentiques
 /// d'Adobe, signature de documents de Microsoft.
@@ -402,7 +411,7 @@ impl Nom {
     }
 }
 
-fn nom(tlv: &Tlv) -> Nom {
+pub(crate) fn nom(tlv: &Tlv) -> Nom {
     let mut attributs = Vec::new();
     for ensemble in tlv.enfants().take(64) {
         for attribut in ensemble.enfants().take(16) {
@@ -433,6 +442,12 @@ pub(crate) struct Certificat<'a> {
     pub der: &'a [u8],
     pub serie: &'a [u8],
     pub emetteur_der: &'a [u8],
+    pub sujet_der: &'a [u8],
+    /// La partie signée par l'autorité, son algorithme (AlgorithmIdentifier, tel qu'écrit) et la
+    /// signature : de quoi vérifier qu'une autorité l'a émis.
+    pub tbs: &'a [u8],
+    pub algorithme_signature: &'a [u8],
+    pub valeur_signature: &'a [u8],
     pub emetteur: Nom,
     pub sujet: Nom,
     pub debut: Option<i64>,
@@ -447,6 +462,13 @@ pub(crate) struct Certificat<'a> {
     pub usage_cle: Option<u16>,
     /// Les usages étendus (extendedKeyUsage) ; aucun : pas de restriction.
     pub usages_etendus: Option<Vec<String>>,
+    /// Où demander s'il est révoqué : répondants OCSP, listes de révocation (http, https).
+    pub ocsp: Vec<String>,
+    pub listes: Vec<String>,
+    /// Où télécharger le certificat de son autorité.
+    pub emetteurs: Vec<String>,
+    /// Un répondant OCSP dont la révocation ne se contrôle pas (id-pkix-ocsp-nocheck).
+    pub sans_controle: bool,
 }
 
 impl<'a> Certificat<'a> {
@@ -479,9 +501,25 @@ impl<'a> Certificat<'a> {
     }
 }
 
+/// Une adresse web (http, https) d'une extension, sinon rien (LDAP, fichier…).
+fn adresse_web(octets: &[u8]) -> Option<String> {
+    let adresse = std::str::from_utf8(octets).ok()?.trim();
+    let minuscules = adresse.to_ascii_lowercase();
+    ((minuscules.starts_with("http://") || minuscules.starts_with("https://"))
+        && adresse.len() <= 2048
+        && !adresse.contains(char::is_whitespace))
+    .then(|| adresse.to_string())
+}
+
 /// Lit un certificat X.509 (seulement ce qui sert ici).
 pub(crate) fn certificat(tlv: Tlv<'_>) -> Option<Certificat<'_>> {
-    let tbs = tlv.enfants().next()?;
+    let mut morceaux = tlv.enfants();
+    let tbs = morceaux.next()?;
+    let algorithme_signature = morceaux.next().map_or(&[][..], |a| a.brut);
+    let valeur_signature = morceaux
+        .next()
+        .filter(|b| b.est(3) && !b.contenu.is_empty())
+        .map_or(&[][..], |b| &b.contenu[1..]);
     let mut champs = tbs.enfants().peekable();
     if champs.peek()?.contexte(0) {
         champs.next();
@@ -507,6 +545,8 @@ pub(crate) fn certificat(tlv: Tlv<'_>) -> Option<Certificat<'_>> {
     let mut courriel = None;
     let mut usage_cle = None;
     let mut usages_etendus = None;
+    let (mut ocsp, mut listes, mut emetteurs) = (Vec::new(), Vec::new(), Vec::new());
+    let mut sans_controle = false;
     for reste in champs {
         if !reste.contexte(3) {
             continue;
@@ -545,6 +585,53 @@ pub(crate) fn certificat(tlv: Tlv<'_>) -> Option<Certificat<'_>> {
                     usages_etendus = premier(valeur.contenu)
                         .map(|liste| liste.enfants().take(64).filter_map(|o| oid(&o)).collect());
                 }
+                ACCES_AUTORITE => {
+                    // AccessDescription : la méthode (OCSP, certificat de l'autorité), puis
+                    // l'adresse (uniformResourceIdentifier, [6]).
+                    for acces in premier(valeur.contenu)
+                        .into_iter()
+                        .flat_map(|liste| liste.enfants().take(16))
+                    {
+                        let mut parties = acces.enfants();
+                        let methode = parties.next().and_then(|m| oid(&m));
+                        let Some(adresse) = parties
+                            .next()
+                            .filter(|n| n.contexte(6) && !n.construit)
+                            .and_then(|n| adresse_web(n.contenu))
+                        else {
+                            continue;
+                        };
+                        match methode.as_deref() {
+                            Some(ACCES_OCSP) if ocsp.len() < ADRESSES_MAX => ocsp.push(adresse),
+                            Some(ACCES_EMETTEUR) if emetteurs.len() < ADRESSES_MAX => {
+                                emetteurs.push(adresse);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                POINTS_DE_DISTRIBUTION => {
+                    // DistributionPoint : [0] son nom, dont [0] le nom complet (GeneralNames).
+                    for point in premier(valeur.contenu)
+                        .into_iter()
+                        .flat_map(|liste| liste.enfants().take(16))
+                    {
+                        let noms = point
+                            .enfants()
+                            .find(|p| p.contexte(0))
+                            .and_then(|p| p.enfants().find(|n| n.contexte(0)));
+                        for nom in noms.into_iter().flat_map(|n| n.enfants().take(8)) {
+                            if let Some(adresse) = (nom.contexte(6) && !nom.construit)
+                                .then(|| adresse_web(nom.contenu))
+                                .flatten()
+                                && listes.len() < ADRESSES_MAX
+                            {
+                                listes.push(adresse);
+                            }
+                        }
+                    }
+                }
+                SANS_CONTROLE => sans_controle = true,
                 _ => {}
             }
         }
@@ -553,6 +640,10 @@ pub(crate) fn certificat(tlv: Tlv<'_>) -> Option<Certificat<'_>> {
         der: tlv.brut,
         serie,
         emetteur_der: emetteur.brut,
+        sujet_der: sujet.brut,
+        tbs: tbs.brut,
+        algorithme_signature,
+        valeur_signature,
         emetteur: nom(&emetteur),
         sujet: nom(&sujet),
         debut: debut.and_then(|d| temps(&d)),
@@ -564,7 +655,42 @@ pub(crate) fn certificat(tlv: Tlv<'_>) -> Option<Certificat<'_>> {
         courriel,
         usage_cle,
         usages_etendus,
+        ocsp,
+        listes,
+        emetteurs,
+        sans_controle,
     })
+}
+
+/// La signature `valeur` de `signe` (la partie signée d'un certificat, d'une liste de
+/// révocation, d'une réponse OCSP), faite selon `algorithme` (AlgorithmIdentifier, tel qu'écrit),
+/// correspond-elle à la clé `cle` ?
+pub(crate) fn signe_par(cle: &Cle, algorithme: &[u8], signe: &[u8], valeur: &[u8]) -> bool {
+    let Some(identifiant) = premier(algorithme) else {
+        return false;
+    };
+    let mut parties = identifiant.enfants();
+    let Some(nom) = parties.next().and_then(|o| oid(&o)) else {
+        return false;
+    };
+    let parametres = parties.next().filter(|p| !p.est(5));
+    let Some(empreinte) = empreinte_imposee(&nom, parametres.as_ref()) else {
+        return false;
+    };
+    let hache = empreinte.calculer(&[signe]);
+    matches!(essayer(cle, &nom, empreinte, &hache, valeur), Essai::Bonne)
+}
+
+/// `enfant` a-t-il été émis par `parent` : son émetteur est le sujet de `parent`, dont la clé a
+/// signé son certificat ?
+pub(crate) fn emis_par(enfant: &Certificat, parent: &Certificat) -> bool {
+    (enfant.emetteur_der == parent.sujet_der || enfant.emetteur == parent.sujet)
+        && signe_par(
+            &parent.cle(),
+            enfant.algorithme_signature,
+            enfant.tbs,
+            enfant.valeur_signature,
+        )
 }
 
 // ------------------------------------------------------------------------------- CMS

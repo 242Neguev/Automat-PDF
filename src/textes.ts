@@ -359,6 +359,19 @@ export const textes = {
         voirSurLaPage: "Voir sur la page",
         invisible: "Signature invisible : elle n'a pas de place sur les pages.",
         horsLigne: "La révocation des certificats n'est pas consultée : Automat-PDF vérifie sans Internet.",
+        horsLigneLtv: "La révocation est lue dans les données de validation jointes au PDF : Automat-PDF vérifie sans Internet.",
+        validation: {
+          complete: (source: string | null, date: string | null) =>
+            `Validation à long terme : la chaîne de son certificat et la preuve qu'il n'était pas révoqué${source ? ` (${source}${date ? `, ${date}` : ""})` : ""} sont dans le PDF. Elle restera vérifiable après l'expiration du certificat.`,
+          incomplete: "Validation à long terme incomplète : une partie des preuves de non-révocation manque dans le PDF.",
+        },
+        ajouterValidation: "Ajouter la validation à long terme…",
+        ajouterValidationAide:
+          "Demande par Internet, aux autorités des certificats, la preuve qu'ils ne sont pas révoqués, et l'enregistre dans une copie du PDF : ses signatures resteront vérifiables après l'expiration des certificats.",
+        validationAjoutee: "Validation à long terme ajoutée",
+        validationOuverte: (nom: string) => `« ${nom} » s'ouvre dans le lecteur. L'original n'est pas modifié.`,
+        validationManques: (manques: string) => `Une partie n'a pas pu être obtenue : ${manques}.`,
+        memeFichier: "Choisissez un autre nom : l'original n'est jamais remplacé.",
       },
       gardees: "Ses signatures numériques restent valables : vos modifications sont enregistrées à la suite de la version signée.",
       pagesChangees: "Vos corrections changent ce qui a été signé : ses signatures numériques le signalent.",
@@ -681,7 +694,7 @@ export const textes = {
       sousTitre:
         "Signer numériquement un PDF, ou tout un lot, avec un certificat : une signature visible ou non, que vérifient Acrobat et les autres lecteurs de PDF, horodatée si vous le voulez.",
       motsCles:
-        "certificat certificats numérique numériquement électronique pades cades p12 pfx eidas parapheur horodatage horodater lot bulletins carte cartes puce token clé usb trousseau magasin certifier certification docmdp, certifier un pdf, carte à puce, clé de signature, signature numérique, signature électronique, signer numériquement",
+        "certificat certificats numérique numériquement électronique pades cades p12 pfx eidas parapheur horodatage horodater lot bulletins carte cartes puce token clé usb trousseau magasin certifier certification docmdp ltv ocsp crl révocation, certifier un pdf, carte à puce, clé de signature, validation à long terme, signature numérique, signature électronique, signer numériquement",
     },
     motDePasse: {
       titre: "Mot de passe",
@@ -1205,6 +1218,11 @@ export const textes = {
     lieuExemple: "Brazzaville",
     horodatage: "Horodater par Internet",
     horodatageAide: "Une autorité d'horodatage (DigiCert) atteste l'heure de la signature ; seule une empreinte du document lui est envoyée.",
+    horodatageLtv: "Demandé par la validation à long terme.",
+    ltv: "Validation à long terme (LTV)",
+    ltvAide:
+      "Joint au PDF la chaîne du certificat et la preuve qu'il n'était pas révoqué, demandées par Internet à son autorité (seul le numéro du certificat lui est envoyé) : la signature restera vérifiable des années après, même son certificat expiré. Elle demande l'horodatage.",
+    ltvImpossible: "Ce certificat ne dit pas où vérifier s'il est révoqué : pas de validation à long terme avec lui.",
     certifier: "Certifier le document",
     certifierAide:
       "La signature de l'auteur, la première du document : elle dit ce qui reste permis ensuite. Une modification non permise montrera la certification comme rompue.",
@@ -1231,6 +1249,7 @@ export const textes = {
     signe: "PDF signé",
     signeDetail: "Ouvrez-le : votre lecteur de PDF montre la signature et la vérifie.",
     signeHorodate: "Signé et horodaté. Ouvrez-le : votre lecteur de PDF montre la signature et la vérifie.",
+    signeLtv: "Signé, horodaté et validé à long terme. Ouvrez-le : votre lecteur de PDF montre la signature, qui restera vérifiable après l'expiration du certificat.",
     lot: (n: number) => `${n} PDF signé${n > 1 ? "s" : ""}`,
     lotCertifie: (n: number) => `${n} PDF certifié${n > 1 ? "s" : ""}`,
     raisons: {

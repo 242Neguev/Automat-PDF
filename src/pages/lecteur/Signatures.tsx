@@ -4,7 +4,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Collapse, Drawer, Group, Stack, Text, ThemeIcon, UnstyledButton } from "@mantine/core";
 import { IconAlertTriangle, IconChevronDown, IconCircleCheck, IconCircleX, IconClockHour4, IconEye, IconHistory, IconInfoCircle, IconShieldCheck, IconShieldX } from "@tabler/icons-react";
-import { versionSignee, type SignaturePdf } from "../../coeur";
+import { notifications } from "@mantine/notifications";
+import { save } from "@tauri-apps/plugin-dialog";
+import { ajouterValidation, versionSignee, type SignaturePdf } from "../../coeur";
+import { nomLtv } from "../../donnees/annotations";
+import { aCote, memeFichier, nomDe as nomDuFichier } from "../../donnees/chemins";
 import { dateLisible, etatDe, etatGeneral, jourLisible, modificationsDe, niveauCertification, nonPermises, parPaires, signaturesDeLaPage, type EtatSignature } from "../../donnees/signatures";
 import { MAC } from "../../systeme";
 import { textes } from "../../textes";
@@ -188,6 +192,15 @@ function CarteSignature({ signature, enAvant, onVoir, onVersion }: PropsCarte) {
         {signature.horodatage && !signature.horodatage.valide && <Ligne sorte="attention">{p.horodatageInvalide}</Ligne>}
         {signature.empreinteAncienne && <Ligne sorte="attention">{p.ancienne}</Ligne>}
 
+        {/* La validation à long terme (1.1.0) : ce que disent les données jointes au PDF. */}
+        {signature.validation && (
+          <div data-validation={signature.validation.complete ? "complete" : "incomplete"}>
+            <Ligne sorte={signature.validation.complete ? "bon" : "info"}>
+              {signature.validation.complete ? p.validation.complete(signature.validation.source, jourLisible(signature.validation.date)) : p.validation.incomplete}
+            </Ligne>
+          </div>
+        )}
+
         {(signature.raison || signature.lieu || signature.contact) && (
           <dl className="carte-signature__proprietes">
             {signature.raison && (
@@ -289,6 +302,32 @@ interface PropsPanneau {
 
 /** Le détail de chaque signature, de la première faite à la dernière. */
 export function PanneauSignatures({ ouvert, onFermer, chemin, signatures, enAvant, onVoir, onOuvrir }: PropsPanneau) {
+  const [validation, setValidation] = useState(false);
+  // Des signatures intactes sans toutes leurs preuves dans le PDF : la validation à long terme peut s'ajouter (1.1.0).
+  const aValider = signatures.some((s) => s.integrite === "intacte" && !s.validation?.complete);
+  const avecValidation = signatures.length > 0 && signatures.every((s) => s.validation);
+
+  async function valider() {
+    const sortie = await save({ defaultPath: aCote(chemin, nomLtv(nomDuFichier(chemin))), filters: [{ name: textes.pdf.filtre, extensions: ["pdf"] }] });
+    if (!sortie) return;
+    if (memeFichier(sortie, chemin)) {
+      signalerErreur({ message: t.panneau.memeFichier });
+      return;
+    }
+    setValidation(true);
+    try {
+      const bilan = await ajouterValidation(chemin, sortie);
+      const message = [t.panneau.validationOuverte(nomDuFichier(sortie)), ...(bilan.manques.length > 0 ? [t.panneau.validationManques(bilan.manques.join(" ; "))] : [])].join(" ");
+      notifications.show({ color: bilan.manques.length > 0 ? "orange" : "teal", title: t.panneau.validationAjoutee, message, autoClose: 10000 });
+      onOuvrir(sortie);
+      onFermer();
+    } catch (e) {
+      signalerErreur(e);
+    } finally {
+      setValidation(false);
+    }
+  }
+
   async function ouvrirVersion(signature: SignaturePdf) {
     try {
       onOuvrir(await versionSignee(chemin, signature.fin));
@@ -320,10 +359,20 @@ export function PanneauSignatures({ ouvert, onFermer, chemin, signatures, enAvan
             onVersion={!signature.entiere && signature.fin > 0 ? () => void ouvrirVersion(signature) : undefined}
           />
         ))}
+        {aValider && (
+          <Stack gap={4}>
+            <Button variant="light" leftSection={<IconShieldCheck size={16} />} loading={validation} onClick={() => void valider()} data-ajouter-validation>
+              {t.panneau.ajouterValidation}
+            </Button>
+            <Text size="xs" c="dimmed">
+              {t.panneau.ajouterValidationAide}
+            </Text>
+          </Stack>
+        )}
         <Group gap={6} wrap="nowrap" align="flex-start">
           <IconClockHour4 size={14} style={{ marginTop: 2, flexShrink: 0, opacity: 0.6 }} />
           <Text size="xs" c="dimmed">
-            {t.panneau.horsLigne}
+            {avecValidation ? t.panneau.horsLigneLtv : t.panneau.horsLigne}
           </Text>
         </Group>
       </Stack>

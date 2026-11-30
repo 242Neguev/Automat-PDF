@@ -13,6 +13,7 @@ import {
   nombreDeModifications,
   nomRempli,
   nomCertifie,
+  nomLtv,
   nomSigne,
   nomTexteReconnu,
   ordreDeLecture,
@@ -249,6 +250,7 @@ describe("commentaires : souligner, barrer, formes, dessin, tampons", () => {
     expect(sorteDEnregistrement([])).toBe("annote");
     expect(nomSigne("Contrat.pdf")).toBe("Contrat - signé.pdf");
     expect(nomCertifie("Contrat.PDF")).toBe("Contrat - certifié.pdf");
+    expect(nomLtv("Contrat - signé.pdf")).toBe("Contrat - signé - LTV.pdf");
     // Une signature vide ne part pas au cœur.
     expect(pourLeCoeur([{ ...signature, trace: { ...signature.trace, traits: [] } }])).toEqual([]);
   });

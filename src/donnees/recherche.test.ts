@@ -105,7 +105,7 @@ describe("recherche d'une tâche", () => {
   });
 
   it("mène à la signature avec un certificat", () => {
-    for (const recherche of ["signer avec un certificat", "signature numérique", "signature électronique", "certificat p12", "signer numériquement des bulletins", "certifier un pdf", "signer avec ma carte à puce"]) {
+    for (const recherche of ["signer avec un certificat", "signature numérique", "signature électronique", "certificat p12", "signer numériquement des bulletins", "certifier un pdf", "signer avec ma carte à puce", "validation à long terme", "signature ltv"]) {
       expect(trouver(recherche)?.[0], recherche).toBe("certificat");
     }
     // Une signature dessinée s'insère toujours avec « Signature ou cachet ».

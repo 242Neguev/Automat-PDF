@@ -12,6 +12,8 @@
 //!   en a une, le nom du signataire, la date, le motif et le lieu.
 //! - **L'horodatage**, facultatif, est demandé par Internet à une autorité (RFC 3161) : seule
 //!   l'empreinte de la signature lui est envoyée.
+//! - **La validation à long terme** (1.1.0), facultative, avec l'horodatage : les preuves que les
+//!   certificats n'étaient pas révoqués s'ajoutent au PDF signé (PAdES B-LT, `ltv.rs`).
 
 use std::time::Duration;
 
@@ -72,6 +74,22 @@ pub(crate) struct Signataire {
     chaine: Vec<Vec<u8>>,
 }
 
+#[cfg(test)]
+impl Signataire {
+    /// Un signataire d'essai : une clé P-256, son certificat et ceux de sa chaîne.
+    pub(crate) fn essai_p256(
+        cle: p256::ecdsa::SigningKey,
+        certificat: Vec<u8>,
+        chaine: Vec<Vec<u8>>,
+    ) -> Self {
+        Self {
+            cle: Cle::P256(Box::new(cle)),
+            certificat,
+            chaine,
+        }
+    }
+}
+
 /// Ce que l'interface montre d'un certificat.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -91,6 +109,9 @@ pub struct InfosCertificat {
     pub autosigne: bool,
     /// Sa clé (« RSA 2048 bits », « ECDSA P-256 »).
     pub cle: String,
+    /// Il dit où vérifier s'il est révoqué (OCSP, liste de révocation) : la validation à long
+    /// terme est possible.
+    pub revocation: bool,
 }
 
 /// Une valeur aléatoire du système, pour masquer le calcul de la signature RSA.
@@ -338,6 +359,7 @@ pub(crate) fn infos_du_certificat(der: &[u8], maintenant: i64) -> InfosCertifica
             pas_encore_valable: false,
             autosigne: false,
             cle: String::new(),
+            revocation: false,
         };
     };
     InfosCertificat {
@@ -354,6 +376,7 @@ pub(crate) fn infos_du_certificat(der: &[u8], maintenant: i64) -> InfosCertifica
         pas_encore_valable: certificat.debut.is_some_and(|debut| debut > maintenant),
         autosigne: certificat.emetteur == certificat.sujet,
         cle: cms::nom_de_cle(&certificat.cle()),
+        revocation: !certificat.ocsp.is_empty() || !certificat.listes.is_empty(),
     }
 }
 
@@ -541,6 +564,10 @@ pub struct OptionsSignature {
     /// fixe les modifications permises ensuite : 1 aucune ; 2 remplir et signer ; 3 aussi commenter.
     #[serde(default)]
     pub certification: Option<u8>,
+    /// Ajouter la validation à long terme (1.1.0) : les preuves que les certificats n'étaient
+    /// pas révoqués, demandées par Internet ; elle demande l'horodatage.
+    #[serde(default)]
+    pub ltv: bool,
 }
 
 /// Une date PDF, en temps universel : « D:20261130130500Z ».
@@ -1033,7 +1060,8 @@ pub(crate) fn charger(certificat: &CertificatChoisi) -> Result<Signataire, Erreu
     Ok(signataire)
 }
 
-/// Signe un PDF, maintenant, horodaté par Internet si les options le demandent.
+/// Signe un PDF, maintenant, horodaté par Internet si les options le demandent, puis validé à
+/// long terme si elles le demandent.
 pub(crate) fn signer_avec(
     octets: &[u8],
     nom: &str,
@@ -1046,7 +1074,45 @@ pub(crate) fn signer_avec(
     } else {
         None
     };
-    signer_pdf(octets, nom, signataire, options, maintenant(), horodater)
+    signer_et_valider(
+        octets,
+        nom,
+        signataire,
+        options,
+        maintenant(),
+        horodater,
+        &crate::ltv::telecharger,
+    )
+}
+
+/// Signe (`signer_pdf`), puis ajoute la validation à long terme de la signature faite, si les
+/// options la demandent : ses preuves sont obtenues par `telecharger`.
+pub(crate) fn signer_et_valider(
+    octets: &[u8],
+    nom: &str,
+    signataire: &Signataire,
+    options: &OptionsSignature,
+    secondes: i64,
+    horodater: Option<Horodateur<'_>>,
+    telecharger: crate::ltv::Telecharger<'_>,
+) -> Result<Vec<u8>, Erreur> {
+    if options.ltv && horodater.is_none() {
+        return Err(Erreur::simple(
+            "La validation à long terme demande l'horodatage de la signature.",
+        ));
+    }
+    let signe = signer_pdf(octets, nom, signataire, options, secondes, horodater)?;
+    if !options.ltv {
+        return Ok(signe);
+    }
+    let (valide, _) = crate::ltv::ajouter(
+        &signe,
+        nom,
+        crate::ltv::Cible::Derniere,
+        telecharger,
+        secondes,
+    )?;
+    Ok(valide)
 }
 
 /// Signe le PDF `chemin` (tel qu'il est sur le disque) et l'enregistre dans `sortie`.

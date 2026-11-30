@@ -108,7 +108,7 @@ import {
   type Zone,
 } from "../../donnees/annotations";
 import { enFractions, texteDansZone, type ZonePoints } from "../../donnees/capture";
-import { aCote, dossierDe, nomDe } from "../../donnees/chemins";
+import { aCote, dossierDe, memeFichier, nomDe } from "../../donnees/chemins";
 import { basculer, choixPourLeCoeur, nombreDeCalques, visibilitesDOrigine, type Visibilites } from "../../donnees/calques";
 import { nomDeFichierSur } from "../../donnees/piecesJointes";
 import { initialesDe, remplissable, signable } from "../../donnees/formulaire";
@@ -168,7 +168,6 @@ const CLE_DISPOSITION = "automat-pdf.lecteur-disposition";
 const TYPES_IMAGES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp" };
 
 /** Même fichier, aux barres et aux majuscules près. */
-const memeFichier = (a: string, b: string) => a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
 
 /** Lit une image choisie : son adresse dans la page, et sa largeur sur sa hauteur. */
 async function chargerImage(chemin: string): Promise<ImageChargee> {

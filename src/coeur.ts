@@ -677,10 +677,39 @@ export interface SignaturePdf {
   modifications: ModificationsSignature;
   /** Taille de la version signée, en octets. */
   fin: number;
+  /** Ce que disent les données de validation à long terme du PDF (1.1.0) ; null : il n'en a pas. */
+  validation: ValidationLue | null;
+}
+
+/** Ce que les données de validation à long terme jointes au PDF disent d'une signature (vérifié sans Internet). */
+export interface ValidationLue {
+  /** Toute la chaîne du signataire (et de l'horodatage) a sa preuve de non-révocation dans le PDF. */
+  complete: boolean;
+  /** La preuve pour le certificat du signataire : « OCSP » ou « CRL », et sa date (ISO 8601). */
+  source: string | null;
+  date: string | null;
+  /** D'après ces données, le certificat du signataire est révoqué (depuis cette date, ISO 8601). */
+  revoque: boolean;
+  revocation: string | null;
 }
 
 /** Les signatures numériques d'un PDF, vérifiées (le PDF est relu tel qu'il est sur le disque). */
 export const signaturesPdf = (chemin: string) => invoke<SignaturePdf[]>("signatures_pdf", { chemin });
+
+/** Ce qu'a fait l'ajout de la validation à long terme. */
+export interface Validation {
+  signatures: number;
+  /** Signatures dont toutes les preuves sont maintenant dans le PDF. */
+  completes: number;
+  certificats: number;
+  ocsp: number;
+  listes: number;
+  /** Ce qui n'a pas pu être obtenu. */
+  manques: string[];
+}
+
+/** Ajoute aux signatures du PDF leur validation à long terme, demandée par Internet (1.1.0) ; le PDF validé est enregistré dans `sortie`. */
+export const ajouterValidation = (chemin: string, sortie: string) => invoke<Validation>("ajouter_validation", { chemin, sortie });
 
 /** Écrit, dans un dossier temporaire, la version d'un PDF qu'a signée une signature ; rend son chemin. */
 export const versionSignee = (chemin: string, fin: number) => invoke<string>("version_signee", { chemin, fin });
@@ -703,6 +732,8 @@ export interface InfosCertificat {
   autosigne: boolean;
   /** Sa clé (« RSA 2048 bits »). */
   cle: string;
+  /** Il dit où vérifier s'il est révoqué (OCSP, liste de révocation) : la validation à long terme est possible (1.1.0). */
+  revocation: boolean;
 }
 /**
  * Le certificat choisi : un fichier .p12 ou .pfx et son mot de passe (envoyé au cœur, jamais
@@ -735,6 +766,8 @@ export interface OptionsSignature {
   horodatage: boolean;
   /** Certifier le document (1.1.0) : les modifications permises ensuite (1 aucune, 2 remplir et signer, 3 aussi commenter). */
   certification: 1 | 2 | 3 | null;
+  /** Ajouter la validation à long terme (1.1.0) : elle demande l'horodatage. */
+  ltv: boolean;
 }
 export const lireCertificat = (chemin: string, motDePasse: string) => invoke<InfosCertificat>("lire_certificat", { chemin, motDePasse });
 /** Les certificats de l'ordinateur qui servent à signer des documents (1.1.0). */

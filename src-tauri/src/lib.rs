@@ -32,6 +32,7 @@ mod informations_cachees;
 mod lecteur_defaut;
 mod libreoffice;
 mod lot;
+mod ltv;
 #[cfg(target_os = "macos")]
 mod mail;
 mod marques;
@@ -300,6 +301,7 @@ pub fn run() {
             commandes::lire_certificat,
             commandes::certificats_systeme,
             commandes::signer_avec_certificat,
+            commandes::ajouter_validation,
             commandes::signer_lot,
             commandes::deverrouiller_lot,
             commandes::marquer_lot,

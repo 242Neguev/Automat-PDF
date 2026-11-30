@@ -619,6 +619,16 @@ pub async fn signer_avec_certificat(
         .await
 }
 
+/// Ajoute aux signatures du PDF `chemin` leur validation à long terme (1.1.0), demandée par
+/// Internet ; le PDF validé est enregistré dans `sortie`.
+#[tauri::command]
+pub async fn ajouter_validation(
+    chemin: String,
+    sortie: String,
+) -> Result<crate::ltv::Validation, Erreur> {
+    en_arriere_plan(move || crate::ltv::ajouter_au_fichier(&chemin, &sortie)).await
+}
+
 /// Traitement par lot : signe chaque PDF avec le même certificat, dans `dossier`.
 #[tauri::command]
 pub async fn signer_lot<R: tauri::Runtime>(

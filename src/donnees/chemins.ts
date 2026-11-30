@@ -1,5 +1,8 @@
 // Chemins des fichiers choisis : leur nom, leur dossier, et l'emplacement proposé pour un résultat.
 
+/** Deux chemins désignent-ils le même fichier (barres et majuscules mises à part) ? */
+export const memeFichier = (a: string, b: string) => a.replace(/\\/g, "/").toLowerCase() === b.replace(/\\/g, "/").toLowerCase();
+
 /** Nom du fichier, sans son dossier. */
 export const nomDe = (chemin: string) => chemin.split(/[\\/]/).pop() ?? chemin;
 

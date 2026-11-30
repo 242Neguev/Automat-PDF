@@ -402,6 +402,12 @@ export function nomSigne(nom: string): string {
   return `${base} - signé.pdf`;
 }
 
+/** Nom proposé pour le PDF validé à long terme : « Contrat signé.pdf » → « Contrat signé - LTV.pdf ». */
+export function nomLtv(nom: string): string {
+  const base = nom.replace(/\.pdf$/i, "");
+  return `${base} - LTV.pdf`;
+}
+
 /** Nom proposé pour le PDF certifié : « Contrat.pdf » → « Contrat - certifié.pdf ». */
 export function nomCertifie(nom: string): string {
   const base = nom.replace(/\.pdf$/i, "");

@@ -9,7 +9,9 @@
 //!   autre signature, commentaires, contenu des pages (`analyser`) ;
 //! - **l'identité** : le certificat du signataire est jugé par le système (`confiance.rs`), à la
 //!   date de la signature (celle de son horodatage, quand il en a un) ;
-//! - **l'horodatage**, vérifié comme une signature.
+//! - **l'horodatage**, vérifié comme une signature ;
+//! - **la validation à long terme** (1.1.0) : ce que disent les données de validation jointes au
+//!   PDF (/DSS) de la chaîne du signataire et de sa révocation (`ltv.rs`), sans Internet.
 //!
 //! Le PDF est lu tel qu'il est sur le disque : les octets signés ne passent par aucune réécriture.
 //! Un PDF signé que l'on annote ou remplit s'enregistre par une révision ajoutée à la suite
@@ -139,6 +141,8 @@ pub struct SignaturePdf {
     pub modifications: Modifications,
     /// Taille de la version signée, en octets : la voir (`version_signee`).
     pub fin: usize,
+    /// Ce que disent les données de validation à long terme du PDF ; rien s'il n'en a pas.
+    pub validation: Option<crate::ltv::ValidationLue>,
 }
 
 /// Les signatures numériques d'un PDF (`octets`, tel qu'il est sur le disque), vérifiées, dans
@@ -148,11 +152,16 @@ pub fn signatures(octets: &[u8], nom: &str) -> Vec<SignaturePdf> {
         return Vec::new();
     };
     let chiffre = document.encryption_state.is_some();
+    let dss = crate::ltv::lire_dss(&document);
     let mut liste: Vec<SignaturePdf> = formulaires::champs_signes(&document)
         .into_iter()
         .take(SIGNATURES_MAX)
         .filter_map(|(champ, valeur, widgets)| {
-            let mut signature = lire(&document, octets, valeur.as_dict().ok()?, chiffre);
+            let dictionnaire = valeur.as_dict().ok()?;
+            let mut signature = lire(&document, octets, dictionnaire, chiffre);
+            if !dss.est_vide() {
+                valider(&document, dictionnaire, &dss, &mut signature);
+            }
             signature.champ = champ;
             if let Some(widget) = widgets
                 .iter()
@@ -173,6 +182,38 @@ pub fn signatures(octets: &[u8], nom: &str) -> Vec<SignaturePdf> {
     }
     liste.sort_by_key(|s| s.fin);
     liste
+}
+
+/// Ce que les données de validation à long terme du PDF (`dss`) disent de la signature : sa
+/// chaîne et sa révocation. Un certificat révoqué avant la date de la signature la rend non
+/// valable.
+fn valider(
+    document: &Document,
+    dictionnaire: &Dictionary,
+    dss: &crate::ltv::Donnees,
+    signature: &mut SignaturePdf,
+) {
+    let Some(contenu) = dictionnaire
+        .get(b"Contents")
+        .ok()
+        .and_then(|o| resoudre(document, o).as_str().ok())
+    else {
+        return;
+    };
+    let (tetes, joints) =
+        crate::ltv::certificats_de_signature(contenu, signature.sorte == Sorte::Horodatage);
+    signature.validation = crate::ltv::juger(dss, &tetes, &joints);
+    if let Some(validation) = &signature.validation
+        && validation.revoque
+    {
+        let avant = match (&validation.revocation, &signature.date) {
+            (Some(revocation), Some(date)) => revocation <= date,
+            _ => true,
+        };
+        if avant {
+            signature.confiance = Confiance::Revoquee;
+        }
+    }
 }
 
 /// Le PDF a-t-il des signatures numériques à leur place (pour l'enregistrer à la suite, sans les
@@ -422,6 +463,7 @@ fn lire(
         entiere: false,
         modifications: Modifications::default(),
         fin: 0,
+        validation: None,
     };
     let Some(([premiere, (suite, longueur)], contenu)) =
         plages(document, dictionnaire, octets, chiffre)

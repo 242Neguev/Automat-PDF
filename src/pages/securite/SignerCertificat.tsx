@@ -240,6 +240,7 @@ export default function SignerCertificat() {
   const [trace, setTrace] = useState<Trace | null>(null);
   const [manuscrite, setManuscrite] = useState(true);
   const [horodatage, setHorodatage] = useState(false);
+  const [ltv, setLtv] = useState(false);
   const [certifier, setCertifier] = useState(false);
   const [niveau, setNiveau] = useState<1 | 2 | 3>(2);
   const [dejaSigne, setDejaSigne] = useState(false);
@@ -343,6 +344,10 @@ export default function SignerCertificat() {
   const infos: InfosCertificat | null = source === "systeme" ? choisiSysteme : infosFichier;
   const certificat = (): CertificatChoisi | null =>
     source === "systeme" ? (choisiSysteme ? { source: "systeme", empreinte: choisiSysteme.empreinte } : null) : chemin ? { source: "fichier", chemin, motDePasse } : null;
+  // La validation à long terme (1.1.0) : si le certificat dit où vérifier sa révocation ; elle demande l'horodatage.
+  const ltvPossible = infos?.revocation === true;
+  const ltvActif = ltv && ltvPossible;
+  const horodate = horodatage || ltvActif;
   const options = (): OptionsSignature => ({
     place: mode === "visible" ? { page: derniere ? -1 : 0, ...place } : null,
     champ: mode === "champ" ? champ : null,
@@ -350,8 +355,9 @@ export default function SignerCertificat() {
     lieu,
     trace: manuscrite ? trace : null,
     dateAffichee: dateAffichee(new Date()),
-    horodatage,
+    horodatage: horodate,
     certification: certifier && certificationPossible ? niveau : null,
+    ltv: ltvActif,
   });
 
   async function signer() {
@@ -368,7 +374,7 @@ export default function SignerCertificat() {
     setCree(null);
     try {
       await signerAvecCertificat(premier, sortie, choisi, options());
-      setCree({ titre: certifie ? t.certifie : t.signe, chemin: sortie, details: [certifie ? t.certifieDetail : horodatage ? t.signeHorodate : t.signeDetail] });
+      setCree({ titre: certifie ? t.certifie : t.signe, chemin: sortie, details: [certifie ? t.certifieDetail : ltvActif ? t.signeLtv : horodate ? t.signeHorodate : t.signeDetail] });
     } catch (e) {
       signalerErreur(e);
     } finally {
@@ -512,7 +518,22 @@ export default function SignerCertificat() {
                 )}
                 <TextInput label={t.motif} placeholder={t.motifExemple} value={motif} onChange={(e) => setMotif(e.currentTarget.value)} />
                 <TextInput label={t.lieu} placeholder={t.lieuExemple} value={lieu} onChange={(e) => setLieu(e.currentTarget.value)} />
-                <Switch label={t.horodatage} description={t.horodatageAide} checked={horodatage} onChange={(e) => setHorodatage(e.currentTarget.checked)} data-horodatage />
+                <Switch
+                  label={t.horodatage}
+                  description={ltvActif ? t.horodatageLtv : t.horodatageAide}
+                  checked={horodate}
+                  disabled={ltvActif}
+                  onChange={(e) => setHorodatage(e.currentTarget.checked)}
+                  data-horodatage
+                />
+                <Switch
+                  label={t.ltv}
+                  description={!infos || ltvPossible ? t.ltvAide : t.ltvImpossible}
+                  checked={ltvActif}
+                  disabled={!ltvPossible}
+                  onChange={(e) => setLtv(e.currentTarget.checked)}
+                  data-ltv
+                />
                 <Switch
                   label={t.certifier}
                   description={certificationPossible ? t.certifierAide : t.certifierDejaSigne}
