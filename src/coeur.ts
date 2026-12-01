@@ -510,9 +510,26 @@ export interface CommentairePdf {
   auteur: string;
   date: string | null;
   couleur: [number, number, number] | null;
+  /** Réponse à un autre commentaire (/IRT). */
   reponse: boolean;
+  /** Le commentaire auquel il répond, quand c'est un objet du PDF : son repère (1.2.0). */
+  parent: string | null;
+  /** Le dernier statut qu'il a reçu (Accepté, Refusé…), s'il en a reçu un (1.2.0). */
+  statut: StatutPdf | null;
+  /** On peut lui répondre, lui donner un statut : c'est un objet du PDF (1.2.0). */
+  repondable: boolean;
   /** Son texte peut changer (tous, sauf le texte posé sur la page). */
   modifiable: boolean;
+}
+
+/** Les états du modèle « Review » de la norme PDF : le statut d'un commentaire (1.2.0). */
+export type EtatRevue = "None" | "Accepted" | "Rejected" | "Cancelled" | "Completed";
+
+/** Le statut d'un commentaire du PDF : son état, son auteur, sa date (« 24/11/2026 09:15 »). */
+export interface StatutPdf {
+  etat: EtatRevue | string;
+  auteur: string;
+  date: string | null;
 }
 
 /** Les commentaires déjà présents dans un PDF reçu, d'après son contenu d'origine. */
@@ -526,6 +543,10 @@ export interface RetouchesPdf {
   supprimes: string[];
   textes: [string, string][];
   champs: [string, ValeurChamp][];
+  /** Réponses à des commentaires du PDF (1.2.0) ; `date` : une date PDF. */
+  reponses: { cible: string; texte: string; auteur: string; date: string }[];
+  /** Statuts donnés à des commentaires du PDF (1.2.0), un par commentaire. */
+  statuts: { cible: string; etat: EtatRevue; auteur: string; date: string }[];
 }
 
 export const retoucherLecture = (chemin: string, retouches: RetouchesPdf) => invoke<void>("retoucher_lecture", { chemin, retouches });

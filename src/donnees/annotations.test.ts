@@ -25,6 +25,7 @@ import {
   dateDuJour,
   prolonger,
   retouchesDe,
+  retouchesVides,
   sorteDEnregistrement,
   TAMPONS,
   zoneDe,
@@ -209,10 +210,26 @@ describe("commentaires : souligner, barrer, formes, dessin, tampons", () => {
       { id: "d", sorte: "retouche", page: 0, cible: "9 0", texte: "Second" },
       { id: "e", sorte: "retouche", page: 1, cible: "p1-3", texte: "Perdu" },
       note("f"),
+      // Une réponse et un statut (1.2.0) : des retouches aussi, jamais des annotations à dessiner.
+      { id: "g", sorte: "reponse", page: 0, cible: "12 0", texte: "Merci", auteur: "J", date: "D:20261201121500Z" },
+      { id: "h", sorte: "statut", page: 0, cible: "12 0", etat: "Accepted", auteur: "J", date: "D:20261201121500Z" },
     ];
-    expect(retouchesDe(annotations)).toEqual({ supprimes: ["p1-3"], textes: [["12 0", "Vu"], ["9 0", "Second"]], champs: [] });
-    expect(retouchesDe([])).toEqual({ supprimes: [], textes: [], champs: [] });
+    expect(retouchesDe(annotations)).toEqual({
+      supprimes: ["p1-3"],
+      textes: [
+        ["12 0", "Vu"],
+        ["9 0", "Second"],
+      ],
+      champs: [],
+      reponses: [{ cible: "12 0", texte: "Merci", auteur: "J", date: "D:20261201121500Z" }],
+      statuts: [{ cible: "12 0", etat: "Accepted", auteur: "J", date: "D:20261201121500Z" }],
+    });
+    expect(retouchesDe([])).toEqual({ supprimes: [], textes: [], champs: [], reponses: [], statuts: [] });
+    expect(retouchesVides(retouchesDe([]))).toBe(true);
+    expect(retouchesVides(retouchesDe(annotations))).toBe(false);
     expect(pourLeCoeur(annotations).map((a) => a.sorte)).toEqual(["note"]);
+    // La note, la réponse, et chaque commentaire retouché ou à statut une fois.
+    expect(nombreDeModifications(annotations)).toBe(6);
   });
 
   it("tient les champs remplis : la dernière valeur de chacun, sauf revenue à celle du PDF", () => {

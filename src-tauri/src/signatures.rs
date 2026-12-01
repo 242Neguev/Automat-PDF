@@ -256,7 +256,7 @@ fn propre(texte: &str) -> String {
 }
 
 /// Une date PDF (« D:20261126091200+01'00' »), en secondes depuis 1970 (UTC).
-fn date_pdf(texte: &str) -> Option<i64> {
+pub(crate) fn date_pdf(texte: &str) -> Option<i64> {
     let texte = texte.trim().trim_start_matches("D:");
     let chiffres: String = texte
         .chars()
@@ -903,7 +903,7 @@ mod tests {
 
     use super::*;
     use crate::annotations::{Annotation, Point, Teinte, Trace, Zone};
-    use crate::commentaires::Retouches;
+    use crate::commentaires::{NouveauStatut, NouvelleReponse, Retouches};
     use crate::essais::{CleEssai, Identite, PdfSigne, fichier_temporaire, pdf_signe};
 
     struct Essais {
@@ -1287,6 +1287,48 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(signature.modifications, attendu);
+        // Une réponse à la note, et un statut (1.2.0) : écrits à la suite, la signature reste valable.
+        let note = crate::operations::commentaires_pdf(&sortie)
+            .unwrap()
+            .into_iter()
+            .find(|c| c.sorte == "Text")
+            .unwrap();
+        let repondu = sortie.replace("annoté.pdf", "annoté - réponse.pdf");
+        let date = String::from("D:20261201121500+01'00'");
+        crate::operations::annoter_pdf(
+            &sortie,
+            &[],
+            &repondu,
+            false,
+            Some(&Retouches {
+                reponses: vec![NouvelleReponse {
+                    cible: note.id.clone(),
+                    texte: "D'accord".into(),
+                    auteur: "Jeanne Martin".into(),
+                    date: date.clone(),
+                }],
+                statuts: vec![NouveauStatut {
+                    cible: note.id.clone(),
+                    etat: "Completed".into(),
+                    auteur: "Jeanne Martin".into(),
+                    date,
+                }],
+                ..Retouches::default()
+            }),
+        )
+        .unwrap();
+        let relu = std::fs::read(&repondu).unwrap();
+        assert!(relu.starts_with(&std::fs::read(&sortie).unwrap()));
+        let signature = signatures(&relu, "Contrat signé - annoté - réponse.pdf").remove(0);
+        assert_eq!(signature.integrite, Integrite::Intacte);
+        assert_eq!(signature.modifications, attendu);
+        let fil = crate::commentaires::commentaires(&pdf::charger(&relu, "x.pdf").unwrap());
+        assert!(
+            fil.iter()
+                .any(|c| c.parent.as_deref() == Some(note.id.as_str()) && c.texte == "D'accord")
+        );
+        let statut = fil.iter().find(|c| c.id == note.id).unwrap().statut.clone();
+        assert_eq!(statut.map(|s| s.etat), Some("Completed".to_string()));
         // Le correcteur blanc, lui, change la page : la signature le dit.
         let blanc = [Annotation::Blanc {
             page: 0,

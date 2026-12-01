@@ -589,9 +589,25 @@ export const textes = {
       },
       supprimer: "Supprimer ce commentaire",
       dejaDansLePdf: (n: number) =>
-        n > 1 ? `Dont ${n} déjà dans le PDF : vous pouvez changer leur texte ou les supprimer.` : "Dont 1 déjà dans le PDF : vous pouvez changer son texte ou le supprimer.",
+        n > 1
+          ? `Dont ${n} déjà dans le PDF : vous pouvez y répondre, leur donner un statut, changer leur texte ou les supprimer.`
+          : "Dont 1 déjà dans le PDF : vous pouvez y répondre, lui donner un statut, changer son texte ou le supprimer.",
       dansLePdf: "Dans le PDF",
       reponse: "réponse",
+      /** Fils de discussion (1.2.0). */
+      repondre: "Répondre",
+      votreReponse: "Votre réponse",
+      envoyer: "Répondre",
+      auteur: "Votre nom",
+      auteurAide: "Montré avec vos réponses et vos statuts, comme l'auteur d'un commentaire. Gardé sur cet ordinateur.",
+      enTantQue: (nom: string) => `Signé : ${nom}`,
+      changerNom: "Changer",
+      statut: "Statut",
+      statuts: { Accepted: "Accepté", Rejected: "Refusé", Completed: "Terminé", Cancelled: "Annulé", None: "Aucun statut" },
+      reponseSansAuteur: "Réponse",
+      pasEnregistree: "pas encore enregistrée",
+      modifierReponse: "Modifier la réponse",
+      supprimerReponse: "Supprimer cette réponse",
       modifier: "Modifier le texte",
       supprimerPdf: "Supprimer ce commentaire du PDF (le PDF annoté enregistré ne l'aura plus)",
       annulerEdition: "Annuler",

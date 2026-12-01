@@ -1332,6 +1332,27 @@ textarea.champ-pdf__saisie {
   flex-shrink: 0;
   margin-top: 1px;
 }
+/* Fils de discussion (1.2.0) : les réponses en retrait sous leur commentaire, reliées par un trait ;
+   « Répondre » et le statut en dessous. */
+.fil {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fil__reponses {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 2px solid var(--automat-verre-bord);
+}
+.fil__pied {
+  margin: -2px 0 4px 12px;
+}
+.commentaire__icone--reponse {
+  color: var(--mantine-color-dimmed);
+}
 .commentaire__edition {
   margin: -2px 0 4px;
   padding: 8px;

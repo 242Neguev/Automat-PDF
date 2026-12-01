@@ -119,6 +119,8 @@ const OUTIL_DE: Record<Annotation["sorte"], OutilAnnotation> = {
   suppression: "gomme",
   retouche: "texte",
   champ: "texte",
+  reponse: "note",
+  statut: "note",
   // Champ à créer : posé par le mode « Formulaire », jamais par un outil d'annotation.
   nouveauChamp: "selection",
 };
@@ -444,6 +446,8 @@ function decaler(annotation: Annotation, dx: number, dy: number): Annotation {
     case "suppression":
     case "retouche":
     case "champ":
+    case "reponse":
+    case "statut":
       return annotation;
     default:
       return { ...annotation, x: annotation.x + dx, y: annotation.y + dy };
@@ -949,6 +953,8 @@ export function CoucheAnnotations(props: PropsCouche) {
       case "suppression":
       case "retouche":
       case "champ":
+      case "reponse":
+      case "statut":
       case "nouveauChamp":
         return null;
     }

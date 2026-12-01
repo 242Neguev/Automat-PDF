@@ -66,6 +66,7 @@ import {
   signaturesPdf,
   type ChampFormulaire,
   type CommentairePdf,
+  type EtatRevue,
   type FormulairePdf,
   pagesPdf,
   tailleFichier,
@@ -96,6 +97,7 @@ import {
   pourLeCoeur,
   retablir,
   retouchesDe,
+  retouchesVides,
   sans,
   sorteDEnregistrement,
   valeursChamps,
@@ -108,6 +110,7 @@ import {
   type Zone,
 } from "../../donnees/annotations";
 import { enFractions, texteDansZone, type ZonePoints } from "../../donnees/capture";
+import { datePdf, type ReponseIci } from "../../donnees/fils";
 import { aCote, dossierDe, memeFichier, nomDe } from "../../donnees/chemins";
 import { basculer, choixPourLeCoeur, nombreDeCalques, visibilitesDOrigine, type Visibilites } from "../../donnees/calques";
 import { nomDeFichierSur } from "../../donnees/piecesJointes";
@@ -805,6 +808,14 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   function modifierCommentairePdf(commentaire: CommentairePdf, texte: string) {
     ajouterAnnotation({ id: nouvelId(), sorte: "retouche", page: commentaire.page, cible: commentaire.id, texte });
   }
+  /** Répondre à un commentaire du PDF, lui donner un statut (1.2.0) : une étape de l'historique. */
+  function repondreAuCommentairePdf(commentaire: CommentairePdf, texte: string, auteur: string) {
+    ajouterAnnotation({ id: nouvelId(), sorte: "reponse", page: commentaire.page, cible: commentaire.id, texte, auteur, date: datePdf(new Date()) });
+  }
+  function donnerUnStatut(commentaire: CommentairePdf, etat: EtatRevue, auteur: string) {
+    ajouterAnnotation({ id: nouvelId(), sorte: "statut", page: commentaire.page, cible: commentaire.id, etat, auteur, date: datePdf(new Date()) });
+  }
+  const modifierReponse = (reponse: ReponseIci, texte: string) => modifierAnnotation({ ...reponse, texte });
   /**
    * La signature choisie dans la fenêtre : posée dans le champ de signature d'où l'on vient, à sa
    * taille ; sinon, l'outil Signature la pose là où l'on clique.
@@ -1099,8 +1110,8 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       const source = chemin;
       setHistoriques(({ [source]: _enregistrees, ...autres }) => autres);
       // Le PDF enregistré garde les retouches ; l'original (toujours ouvert dans son onglet) retrouve les siennes.
-      if (retouches.supprimes.length > 0 || retouches.textes.length > 0 || retouches.champs.length > 0) {
-        const aucune = { supprimes: [], textes: [], champs: [] };
+      if (!retouchesVides(retouches)) {
+        const aucune = retouchesDe([]);
         retouchesEnvoyees.current[source] = JSON.stringify(aucune);
         void retoucherLecture(source, aucune).then(() => relire(source), signalerErreur);
       }
@@ -1128,11 +1139,13 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
 
   // Les retouches du PDF (ses commentaires, ses champs) suivent l'historique : envoyées au cœur (qui
   // les applique à sa copie en mémoire, depuis l'origine), puis les pages et les vignettes relues.
-  const retouches = useMemo(() => retouchesDe(annotations, initiales), [annotations, initiales]);
+  // Le statut de chaque commentaire du PDF, tel qu'il l'a reçu : y revenir n'est pas une retouche.
+  const statutsInitiaux = useMemo(() => Object.fromEntries((existants ?? []).flatMap((c) => (c.statut ? [[c.id, c.statut.etat]] : []))), [existants]);
+  const retouches = useMemo(() => retouchesDe(annotations, initiales, statutsInitiaux), [annotations, initiales, statutsInitiaux]);
   useEffect(() => {
     if (!chemin || !formats) return;
     const cle = JSON.stringify(retouches);
-    const vide = retouches.supprimes.length === 0 && retouches.textes.length === 0 && retouches.champs.length === 0;
+    const vide = retouchesVides(retouches);
     const avant = retouchesEnvoyees.current[chemin];
     if (cle === avant || (avant === undefined && vide)) return;
     retouchesEnvoyees.current[chemin] = cle;
@@ -2126,6 +2139,9 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
             onAllerPdf={allerAuCommentairePdf}
             onSupprimerPdf={supprimerCommentairePdf}
             onModifierPdf={modifierCommentairePdf}
+            onRepondre={repondreAuCommentairePdf}
+            onStatut={donnerUnStatut}
+            onModifierReponse={modifierReponse}
           />
         ) : (
           <Stack gap={8} w={272} style={{ overflow: "auto", flexShrink: 0 }} data-outils-lecteur>

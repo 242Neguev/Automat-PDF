@@ -1,6 +1,7 @@
 // Annotations du lecteur (éditeur de PDF, première étape) : surlignages, notes, texte et images,
 // en points de la page affichée depuis son coin en haut à gauche, comme les mots du cœur. Elles
 // restent dans l'interface (annuler et rétablir faciles) jusqu'à l'enregistrement d'un nouveau PDF.
+import type { EtatRevue, RetouchesPdf } from "../coeur";
 
 export type Teinte = "jaune" | "vert" | "rose" | "bleu" | "noir" | "rouge" | "marine";
 export const TEINTES_SURLIGNEUR: Teinte[] = ["jaune", "vert", "rose", "bleu"];
@@ -156,6 +157,10 @@ export type Annotation =
   /** Commentaire déjà présent dans le PDF (`cible` : son repère), supprimé ; ou son texte changé. */
   | { id: string; sorte: "suppression"; page: number; cible: string }
   | { id: string; sorte: "retouche"; page: number; cible: string; texte: string }
+  /** Réponse à un commentaire du PDF (1.2.0), de `auteur`, à `date` (une date PDF). */
+  | { id: string; sorte: "reponse"; page: number; cible: string; texte: string; auteur: string; date: string }
+  /** Statut donné à un commentaire du PDF (1.2.0). */
+  | { id: string; sorte: "statut"; page: number; cible: string; etat: EtatRevue; auteur: string; date: string }
   /** Champ du formulaire (`nom` : son nom complet) rempli (0.7.0). */
   | { id: string; sorte: "champ"; page: number; nom: string; valeur: ValeurChamp }
   /** Signature ou initiales dessinées (0.7.0), posées dans la zone. */
@@ -167,12 +172,19 @@ export type Annotation =
 export type ChampNeuf = Annotation & { sorte: "nouveauChamp" };
 export const estChampNeuf = (annotation: Annotation): annotation is ChampNeuf => annotation.sorte === "nouveauChamp";
 
+/** Une retouche du PDF lui-même : une étape de l'historique, que le cœur applique à sa copie en mémoire. */
+type SorteRetouche = "suppression" | "retouche" | "champ" | "reponse" | "statut";
+
 /**
- * Les retouches du PDF lui-même (ses commentaires supprimés ou changés, ses champs remplis) : une
- * étape de l'historique, que le cœur applique à sa copie en mémoire ; rien à dessiner ici.
+ * Les retouches du PDF lui-même (ses commentaires supprimés ou changés, ses champs remplis, les
+ * réponses et les statuts donnés à ses commentaires) : rien à dessiner ici, le cœur redessine la page.
  */
-export const estRetouche = (annotation: Annotation): annotation is Annotation & { sorte: "suppression" | "retouche" | "champ" } =>
-  annotation.sorte === "suppression" || annotation.sorte === "retouche" || annotation.sorte === "champ";
+export const estRetouche = (annotation: Annotation): annotation is Annotation & { sorte: SorteRetouche } =>
+  annotation.sorte === "suppression" ||
+  annotation.sorte === "retouche" ||
+  annotation.sorte === "champ" ||
+  annotation.sorte === "reponse" ||
+  annotation.sorte === "statut";
 
 /** Ce que le cœur reçoit : les annotations sans leur identifiant (ni l'ancien texte d'une
  * correction), en laissant de côté les vides. Une correction vide efface le mot. */
@@ -480,6 +492,8 @@ export function zoneDe(annotation: Annotation): Zone {
     case "suppression":
     case "retouche":
     case "champ":
+    case "reponse":
+    case "statut":
       return { x: 0, y: 0, largeur: 0, hauteur: 0 };
     case "texte":
       return { x: annotation.x, y: annotation.y, largeur: annotation.taille * 8, hauteur: annotation.taille * INTERLIGNE };
@@ -515,18 +529,22 @@ export function valeursChamps(annotations: Annotation[]): Record<string, ValeurC
 /**
  * Les retouches du PDF, d'après l'historique : les commentaires supprimés, le dernier texte de
  * chacun des autres, et la dernière valeur de chaque champ du formulaire, sauf celles revenues à
- * leur valeur d'origine (`initiales`). Toujours dans le même ordre : deux historiques équivalents
- * donnent les mêmes retouches (le cœur ne refait rien pour rien).
+ * leur valeur d'origine (`initiales`). Puis (1.2.0) les réponses, dans leur ordre, et le dernier
+ * statut de chaque commentaire, sauf celui qui revient au statut qu'il avait dans le PDF
+ * (`statutsInitiaux`, « None » sans statut) ; rien pour un commentaire supprimé. Toujours dans le
+ * même ordre : deux historiques équivalents donnent les mêmes retouches (le cœur ne refait rien pour
+ * rien).
  */
-export function retouchesDe(
-  annotations: Annotation[],
-  initiales: Record<string, ValeurChamp> = {},
-): { supprimes: string[]; textes: [string, string][]; champs: [string, ValeurChamp][] } {
+export function retouchesDe(annotations: Annotation[], initiales: Record<string, ValeurChamp> = {}, statutsInitiaux: Record<string, string> = {}): RetouchesPdf {
   const supprimes = new Set<string>();
   const textes = new Map<string, string>();
+  const reponses: RetouchesPdf["reponses"] = [];
+  const statuts = new Map<string, { etat: EtatRevue; auteur: string; date: string }>();
   for (const annotation of annotations) {
     if (annotation.sorte === "suppression") supprimes.add(annotation.cible);
     else if (annotation.sorte === "retouche") textes.set(annotation.cible, annotation.texte);
+    else if (annotation.sorte === "reponse") reponses.push({ cible: annotation.cible, texte: annotation.texte, auteur: annotation.auteur, date: annotation.date });
+    else if (annotation.sorte === "statut") statuts.set(annotation.cible, { etat: annotation.etat, auteur: annotation.auteur, date: annotation.date });
   }
   return {
     supprimes: [...supprimes].sort(),
@@ -534,8 +552,17 @@ export function retouchesDe(
     champs: Object.entries(valeursChamps(annotations))
       .filter(([nom, valeur]) => !memeValeur(valeur, initiales[nom]))
       .sort(parCle),
+    reponses: reponses.filter((reponse) => !supprimes.has(reponse.cible) && reponse.texte.trim() !== ""),
+    statuts: [...statuts]
+      .filter(([cible, statut]) => !supprimes.has(cible) && statut.etat !== (statutsInitiaux[cible] ?? "None"))
+      .sort(parCle)
+      .map(([cible, statut]) => ({ cible, ...statut })),
   };
 }
+
+/** Rien à retoucher dans le PDF. */
+export const retouchesVides = (retouches: RetouchesPdf) =>
+  retouches.supprimes.length === 0 && retouches.textes.length === 0 && retouches.champs.length === 0 && retouches.reponses.length === 0 && retouches.statuts.length === 0;
 
 /**
  * Nombre de changements en cours d'un document : les annotations posées, plus chaque commentaire
@@ -547,6 +574,7 @@ export function nombreDeModifications(annotations: Annotation[]): number {
   for (const annotation of annotations) {
     if (annotation.sorte === "champ") cibles.add(`champ:${annotation.nom}`);
     else if (annotation.sorte === "suppression" || annotation.sorte === "retouche") cibles.add(`commentaire:${annotation.cible}`);
+    else if (annotation.sorte === "statut") cibles.add(`statut:${annotation.cible}`);
     else posees += 1;
   }
   return posees + cibles.size;

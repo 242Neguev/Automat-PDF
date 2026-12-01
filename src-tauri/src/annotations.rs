@@ -313,7 +313,7 @@ fn nombres(valeurs: impl IntoIterator<Item = f64>) -> Object {
 }
 
 /// Ajoute l'annotation à la liste de la page (directe ou en référence).
-fn rattacher(
+pub(crate) fn rattacher(
     document: &mut Document,
     page: ObjectId,
     mut annotation: Dictionary,
