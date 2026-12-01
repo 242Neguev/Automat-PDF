@@ -50,6 +50,7 @@ mod office;
 pub mod operations;
 mod outlook;
 mod ouverture;
+mod page_web;
 mod pdf;
 mod pdf_en_excel;
 mod pdf_en_powerpoint;
@@ -333,6 +334,7 @@ pub fn run() {
             commandes::pdf_en_texte,
             commandes::pdf_en_excel,
             commandes::pdf_en_powerpoint,
+            commandes::page_web_en_pdf,
             commandes::semble_numerise,
             commandes::reconnaitre_lecture,
             commandes::enregistrer_lecture,

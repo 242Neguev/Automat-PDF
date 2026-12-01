@@ -836,6 +836,12 @@ export const textes = {
       sousTitre: "Convertir des documents Word, des classeurs Excel et des présentations PowerPoint en PDF.",
       motsCles: "word excel powerpoint docx xlsx pptx doc xls ppt document classeur présentation convertir transformer, word en pdf, excel en pdf, powerpoint en pdf, pptx en pdf",
     },
+    pageWebEnPdf: {
+      titre: "Page web en PDF",
+      description: "Une adresse Internet en PDF",
+      sousTitre: "Enregistrer une page d'un site en PDF, avec sa mise en page d'impression : un article, une facture en ligne, une confirmation de réservation.",
+      motsCles: "page web site internet url adresse lien navigateur article html enregistrer sauvegarder garder imprimer facture en ligne confirmation réservation, page web en pdf, site en pdf, html en pdf, url en pdf, internet en pdf",
+    },
     pdfEnWord: {
       titre: "PDF en Word",
       description: "Document modifiable",
@@ -880,7 +886,7 @@ export const textes = {
       sousTitre:
         "Enregistrer une copie au format PDF/A, celui de l'archivage, demandé par certaines administrations : polices incorporées, couleurs définies, rien qui dépende d'un logiciel ou d'Internet. L'original ne change pas.",
       motsCles:
-        "pdfa archivage archiver archive archives conserver conservation durable long terme norme iso 19005 administration tribunal greffe dépôt légal marchés publics conforme conformité 2b 3b",
+        "pdfa archivage archiver archive archives conserver conservation durable long terme norme iso 19005 administration tribunal greffe dépôt légal marchés publics conforme conformité 2b 3b facture factures électronique",
     },
     parPersonne: {
       titre: "Séparer par personne",
@@ -1949,6 +1955,19 @@ export const textes = {
       echecs: (n: number) => `${n} PDF sans fichier texte :`,
       progression: (fichier: number, fichiers: number, page: number, pages: number) =>
         fichiers > 1 ? `Fichier ${fichier} sur ${fichiers} · reconnaissance du texte, page ${page} sur ${pages}` : `Reconnaissance du texte : page ${page} sur ${pages}`,
+    },
+    pageWeb: {
+      adresse: "Adresse de la page",
+      raison: "Collez d'abord l'adresse de la page.",
+      papier: "Papier",
+      lettre: "Lettre US",
+      orientation: "Orientation",
+      portrait: "Portrait",
+      paysage: "Paysage",
+      aide: "La page est ouverte comme dans un navigateur, puis enregistrée avec sa mise en page d'impression : texte sélectionnable, fonds et images compris. Le site voit cette visite, comme celle d'un navigateur ; rien d'autre ne quitte l'ordinateur. Une page réservée aux personnes connectées s'enregistre telle qu'un visiteur la voit. Une adresse qui mène à un PDF le télécharge.",
+      bouton: "Enregistrer en PDF…",
+      enCours: "Ouverture de la page, puis enregistrement en PDF…",
+      cree: "Page enregistrée en PDF",
     },
     powerpoint: {
       deposer: "Glissez vos PDF ici",

@@ -16,6 +16,7 @@ import {
   IconFileTypeDocx,
   IconFileTypePdf,
   IconFileTypePpt,
+  IconWorldDownload,
   IconFileTypeTxt,
   IconFileTypeXls,
   IconFolderSearch,
@@ -47,6 +48,7 @@ import type { SorteFichier } from "./pages/commun/reception";
 import ExtraireImages from "./pages/convertir/ExtraireImages";
 import Numeriser from "./pages/convertir/Numeriser";
 import OfficeEnPdf from "./pages/convertir/OfficeEnPdf";
+import PageWebEnPdf from "./pages/convertir/PageWebEnPdf";
 import PdfA from "./pages/convertir/PdfA";
 import PdfEnExcel from "./pages/convertir/PdfEnExcel";
 import PdfEnPowerpoint from "./pages/convertir/PdfEnPowerpoint";
@@ -152,6 +154,7 @@ export const GROUPES: Groupe[] = [
       { cle: "enImages", icone: IconPhoto, page: PdfEnImages, accepte: ["pdf"] },
       { cle: "extraireImages", icone: IconPhotoDown, page: ExtraireImages, accepte: ["pdf"] },
       { cle: "officeEnPdf", icone: IconFileTypePdf, page: OfficeEnPdf, accepte: ["office"] },
+      { cle: "pageWebEnPdf", icone: IconWorldDownload, page: PageWebEnPdf, accepte: [] },
       { cle: "pdfEnWord", icone: IconFileTypeDocx, page: PdfEnWord, accepte: ["pdf"] },
       { cle: "pdfEnExcel", icone: IconFileTypeXls, page: PdfEnExcel, accepte: ["pdf"] },
       { cle: "pdfEnPowerpoint", icone: IconFileTypePpt, page: PdfEnPowerpoint, accepte: ["pdf"] },

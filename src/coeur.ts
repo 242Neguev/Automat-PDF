@@ -1179,6 +1179,13 @@ export interface OptionsExcel {
 export const pdfEnExcel = (fichiers: string[], dossier: string, options: OptionsExcel) => invoke<Conversions>("pdf_en_excel", { fichiers, dossier, options });
 /** PDF en présentations PowerPoint modifiables (« nom.pptx »), une diapositive par page ; avancement par l'événement « progression-conversion ». */
 export const pdfEnPowerpoint = (fichiers: string[], dossier: string) => invoke<Conversions>("pdf_en_powerpoint", { fichiers, dossier });
+/** Page web en PDF (1.4.0) : le papier et son orientation. */
+export interface OptionsPageWeb {
+  papier: "a4" | "lettre";
+  paysage: boolean;
+}
+/** Enregistre la page web `adresse` en PDF dans `sortie` (une adresse qui mène à un PDF le télécharge) ; rend le chemin du fichier écrit. */
+export const pageWebEnPdf = (adresse: string, sortie: string, options: OptionsPageWeb) => invoke<string>("page_web_en_pdf", { adresse, sortie, options });
 /** PDF numérisés rendus cherchables (OCR, moteur du système) : chacun devient « … - texte reconnu.pdf » dans `dossier`. */
 export const reconnaitreTexte = (fichiers: string[], dossier: string) => invoke<Conversions>("reconnaitre_texte", { fichiers, dossier });
 /** Le PDF semble-t-il numérisé (aucun texte sur ses premières pages) ? */

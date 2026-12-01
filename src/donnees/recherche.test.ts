@@ -96,6 +96,15 @@ describe("recherche d'une tâche", () => {
     expect(trouver("pdf en word")).toEqual(["pdfEnWord"]);
   });
 
+  it("mène à Page web en PDF", () => {
+    for (const recherche of ["page web en pdf", "enregistrer un site en pdf", "html en pdf", "url en pdf", "sauvegarder une page internet", "garder une facture en ligne"]) {
+      expect(trouver(recherche)?.[0], recherche).toBe("pageWebEnPdf");
+    }
+    // Les conversions de fichiers restent à leur outil.
+    expect(trouver("word en pdf")).toEqual(["officeEnPdf"]);
+    expect(trouver("pdf en word")).toEqual(["pdfEnWord"]);
+  });
+
   it("distingue PDF en PowerPoint de PowerPoint en PDF", () => {
     for (const recherche of ["pdf en powerpoint", "convertir un pdf en pptx", "pdf vers powerpoint", "transformer un pdf en diaporama", "pdf en présentation modifiable", "modifier les diapositives d'un pdf"]) {
       expect(trouver(recherche)?.[0], recherche).toBe("pdfEnPowerpoint");

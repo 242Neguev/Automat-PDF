@@ -317,6 +317,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "unicode-normalization",
+ "webview2-com",
  "windows",
  "windows-future",
  "windows-sys 0.61.2",

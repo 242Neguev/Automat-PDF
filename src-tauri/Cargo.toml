@@ -112,6 +112,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 # leur pilote WIA) ; windows-future nomme le suivi des pages numérisées.
 windows = { version = "0.62", features = ["Devices_Enumeration", "Devices_Scanners", "Foundation", "Foundation_Collections", "Globalization", "Graphics_Imaging", "Media_Ocr", "Storage", "Storage_Search", "Storage_Streams", "Win32_System_WinRT"] }
 windows-future = "0.3"
+# Page web en PDF (1.4.0) : la page imprimée par WebView2 (PrintToPdf). La même version que wry.
+webview2-com = "0.39"
 
 # Voir https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

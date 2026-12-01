@@ -971,6 +971,19 @@ pub async fn pdf_en_powerpoint<R: tauri::Runtime>(
     .await
 }
 
+/// Une page web en PDF (1.4.0) : la page est chargée dans une fenêtre cachée, sans permission,
+/// puis imprimée dans `sortie` (une adresse qui mène à un PDF le donne directement) ; rend le
+/// chemin du fichier écrit.
+#[tauri::command]
+pub async fn page_web_en_pdf<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    adresse: String,
+    sortie: String,
+    options: crate::page_web::OptionsPageWeb,
+) -> Result<String, Erreur> {
+    en_arriere_plan(move || crate::page_web::enregistrer(&app, &adresse, &sortie, options)).await
+}
+
 /// PDF numérisés rendus cherchables (OCR, moteur du système) : chacun devient « … - texte
 /// reconnu.pdf » dans `dossier`. L'avancement est annoncé par l'événement `progression-conversion` :
 /// fichiers faits, fichiers, pages lues du fichier en cours, ses pages à lire.
