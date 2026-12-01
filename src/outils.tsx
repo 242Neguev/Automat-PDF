@@ -15,6 +15,7 @@ import {
   IconFiles,
   IconFileTypeDocx,
   IconFileTypePdf,
+  IconFileTypePpt,
   IconFileTypeTxt,
   IconFileTypeXls,
   IconFolderSearch,
@@ -48,6 +49,7 @@ import Numeriser from "./pages/convertir/Numeriser";
 import OfficeEnPdf from "./pages/convertir/OfficeEnPdf";
 import PdfA from "./pages/convertir/PdfA";
 import PdfEnExcel from "./pages/convertir/PdfEnExcel";
+import PdfEnPowerpoint from "./pages/convertir/PdfEnPowerpoint";
 import PdfEnTexte from "./pages/convertir/PdfEnTexte";
 import PdfEnWord from "./pages/convertir/PdfEnWord";
 import ReconnaitreTexte from "./pages/convertir/ReconnaitreTexte";
@@ -152,6 +154,7 @@ export const GROUPES: Groupe[] = [
       { cle: "officeEnPdf", icone: IconFileTypePdf, page: OfficeEnPdf, accepte: ["office"] },
       { cle: "pdfEnWord", icone: IconFileTypeDocx, page: PdfEnWord, accepte: ["pdf"] },
       { cle: "pdfEnExcel", icone: IconFileTypeXls, page: PdfEnExcel, accepte: ["pdf"] },
+      { cle: "pdfEnPowerpoint", icone: IconFileTypePpt, page: PdfEnPowerpoint, accepte: ["pdf"] },
       { cle: "pdfEnTexte", icone: IconFileTypeTxt, page: PdfEnTexte, accepte: ["pdf"] },
       { cle: "numeriser", icone: IconScan, page: Numeriser, accepte: [] },
       { cle: "ocr", icone: IconTextScan2, page: ReconnaitreTexte, accepte: ["pdf"] },

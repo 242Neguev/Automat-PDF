@@ -39,6 +39,9 @@ pub(crate) struct Segment {
     pub(crate) debut: f64,
     pub(crate) fin: f64,
     pub(crate) morceaux: Vec<(String, Style)>,
+    /// Fin de son premier mot, et début du second, quand il en a plusieurs.
+    pub(crate) fin_premier_mot: Option<f64>,
+    pub(crate) debut_second_mot: Option<f64>,
 }
 
 impl Segment {
@@ -47,6 +50,8 @@ impl Segment {
             debut,
             fin: debut,
             morceaux: Vec::new(),
+            fin_premier_mot: None,
+            debut_second_mot: None,
         }
     }
 
@@ -106,29 +111,43 @@ impl Ligne {
 
     /// Ligne d'une liste : elle commence par une puce ou un numéro (« 1. », « a) »).
     fn commence_par_une_puce(&self) -> bool {
-        let texte = self.segments[0].texte();
-        let premier = texte.split_whitespace().next().unwrap_or_default();
-        if matches!(
-            premier,
-            "•" | "–" | "—" | "-" | "▪" | "◦" | "·" | "*" | "‣" | "■" | "□" | "➢" | "✓"
-        ) {
-            return true;
-        }
-        let Some(numero) = premier
-            .strip_suffix('.')
-            .or_else(|| premier.strip_suffix(')'))
-        else {
-            return false;
-        };
-        (1..=3).contains(&numero.len())
-            && (numero.chars().all(|c| c.is_ascii_digit())
-                || (numero.len() == 1 && numero.chars().all(|c| c.is_ascii_lowercase())))
+        commence_par_une_puce(&self.segments[0].texte())
     }
 }
 
-/// Mise en forme d'un caractère dans le document. Les fonds colorés ne sont pas repris : un texte
-/// très clair (blanc sur un bandeau) passe en noir, comme le texte invisible d'un scan reconnu.
-fn style_de(caractere: &Caractere) -> Style {
+/// Le texte commence-t-il par une puce ou un numéro de liste (« 1. », « a) ») ?
+pub(crate) fn commence_par_une_puce(texte: &str) -> bool {
+    let premier = texte.split_whitespace().next().unwrap_or_default();
+    if matches!(
+        premier,
+        "•" | "–" | "—" | "-" | "▪" | "◦" | "·" | "*" | "‣" | "■" | "□" | "➢" | "✓"
+    ) {
+        return true;
+    }
+    let Some(numero) = premier
+        .strip_suffix('.')
+        .or_else(|| premier.strip_suffix(')'))
+    else {
+        return false;
+    };
+    (1..=3).contains(&numero.len())
+        && (numero.chars().all(|c| c.is_ascii_digit())
+            || (numero.len() == 1 && numero.chars().all(|c| c.is_ascii_lowercase())))
+}
+
+/// Ce que deviendront les lignes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Destination {
+    /// Un document Word, sans les fonds colorés : un texte très clair (blanc sur un bandeau) passe
+    /// en noir.
+    Document,
+    /// Une diapositive, dont le fond est gardé : chaque texte garde sa couleur.
+    Diapositive,
+}
+
+/// Mise en forme d'un caractère dans le document. Le texte invisible d'un scan reconnu devient
+/// noir.
+fn style_de(caractere: &Caractere, destination: Destination) -> Style {
     let [rouge, vert, bleu] = caractere.couleur;
     let clair =
         0.299 * f64::from(rouge) + 0.587 * f64::from(vert) + 0.114 * f64::from(bleu) > 200.0;
@@ -137,7 +156,7 @@ fn style_de(caractere: &Caractere) -> Style {
         taille: (caractere.taille * 2.0).round() / 2.0,
         gras: caractere.police.gras,
         italique: caractere.police.italique,
-        couleur: if clair || caractere.invisible {
+        couleur: if (clair && destination == Destination::Document) || caractere.invisible {
             [0, 0, 0]
         } else {
             caractere.couleur
@@ -384,7 +403,11 @@ fn colonnes_alignees(lignes: &[Vec<Glyphe<'_>>], coupures: &mut [BTreeSet<usize>
 }
 
 /// Une ligne : ses mots, et ses colonnes séparées aux `coupures`.
-fn ligne_de(glyphes: &[Glyphe<'_>], coupures: &BTreeSet<usize>) -> Option<Ligne> {
+fn ligne_de(
+    glyphes: &[Glyphe<'_>],
+    coupures: &BTreeSet<usize>,
+    destination: Destination,
+) -> Option<Ligne> {
     // Les caractères qui débordent sur la colonne suivante étaient cachés par elle (cellule
     // tronquée) : Word, lui, sauterait au taquet d'après et décalerait toute la ligne.
     let mut caches = HashSet::new();
@@ -409,10 +432,13 @@ fn ligne_de(glyphes: &[Glyphe<'_>], coupures: &BTreeSet<usize>) -> Option<Ligne>
         } else if glyphe.mot {
             let avant = glyphes[rang - 1].caractere;
             fin_premier_mot.get_or_insert(avant.fin);
-            segments.last_mut()?.ajouter(" ", &style_de(avant));
+            let segment = segments.last_mut()?;
+            segment.fin_premier_mot.get_or_insert(avant.fin);
+            segment.debut_second_mot.get_or_insert(caractere.debut);
+            segment.ajouter(" ", &style_de(avant, destination));
         }
         let segment = segments.last_mut()?;
-        segment.ajouter(&caractere.texte, &style_de(caractere));
+        segment.ajouter(&caractere.texte, &style_de(caractere, destination));
         segment.fin = segment.fin.max(caractere.fin);
     }
     for segment in &mut segments {
@@ -437,7 +463,12 @@ fn ligne_de(glyphes: &[Glyphe<'_>], coupures: &BTreeSet<usize>) -> Option<Ligne>
 
 /// Les lignes de texte, de haut en bas : les caractères dont la ligne de base est la même, coupés
 /// en colonnes aux grands blancs et aux colonnes alignées d'un tableau.
-pub(crate) fn lignes(mut caracteres: Vec<&Caractere>) -> Vec<Ligne> {
+pub(crate) fn lignes(caracteres: Vec<&Caractere>) -> Vec<Ligne> {
+    lignes_pour(caracteres, Destination::Document)
+}
+
+/// Comme `lignes`, pour `destination`.
+pub(crate) fn lignes_pour(mut caracteres: Vec<&Caractere>, destination: Destination) -> Vec<Ligne> {
     caracteres.sort_by(|a, b| a.ligne.total_cmp(&b.ligne));
     let mut groupes: Vec<Vec<&Caractere>> = Vec::new();
     for caractere in caracteres {
@@ -464,7 +495,7 @@ pub(crate) fn lignes(mut caracteres: Vec<&Caractere>) -> Vec<Ligne> {
     glyphes
         .iter()
         .zip(&coupures)
-        .filter_map(|(glyphes, coupures)| ligne_de(glyphes, coupures))
+        .filter_map(|(glyphes, coupures)| ligne_de(glyphes, coupures, destination))
         .collect()
 }
 
@@ -552,7 +583,7 @@ fn elements_de(bloc: &[Ligne]) -> Vec<Element> {
 }
 
 /// Médiane d'une liste non vide.
-fn mediane(mut valeurs: Vec<f64>) -> f64 {
+pub(crate) fn mediane(mut valeurs: Vec<f64>) -> f64 {
     valeurs.sort_by(f64::total_cmp);
     valeurs[valeurs.len() / 2]
 }
@@ -773,8 +804,19 @@ const ETAT_GRAPHIQUE: [&str; 18] = [
 /// Taille au-delà de laquelle un contenu décompressé n'est pas traité (fichier piégé).
 const CONTENU_MAX: usize = 64 * 1024 * 1024;
 
-/// Un contenu sans son texte ni ses images en ligne ; `true` s'il peut y rester un tracé.
-fn sans_texte(operations: Vec<Operation>) -> (Vec<Operation>, bool) {
+/// Un masque d'une couleur (pochoir) : il peint comme un tracé, ce n'est pas une illustration.
+fn est_un_pochoir(dictionnaire: &lopdf::Dictionary) -> bool {
+    [b"ImageMask".as_slice(), b"IM"].iter().any(|cle| {
+        dictionnaire
+            .get(cle)
+            .and_then(Object::as_bool)
+            .unwrap_or(false)
+    })
+}
+
+/// Un contenu sans son texte, ni ses images en ligne si `garder_images` est faux (sauf les
+/// pochoirs) ; `true` s'il peut y rester un tracé (ou une image).
+fn sans_texte(operations: Vec<Operation>, garder_images: bool) -> (Vec<Operation>, bool) {
     let mut gardees = Vec::new();
     let mut dans_un_texte = false;
     let mut trace = false;
@@ -782,7 +824,17 @@ fn sans_texte(operations: Vec<Operation>) -> (Vec<Operation>, bool) {
         match operation.operator.as_str() {
             "BT" => dans_un_texte = true,
             "ET" => dans_un_texte = false,
-            "BI" | "ID" | "EI" => {}
+            "BI" => {
+                let pochoir = matches!(
+                    operation.operands.as_slice(),
+                    [Object::Stream(image)] if est_un_pochoir(&image.dict)
+                );
+                if (garder_images || pochoir) && !dans_un_texte {
+                    trace = true;
+                    gardees.push(operation);
+                }
+            }
+            "ID" | "EI" => {}
             operateur if dans_un_texte => {
                 if ETAT_GRAPHIQUE.contains(&operateur) {
                     gardees.push(operation);
@@ -804,12 +856,25 @@ fn sans_texte(operations: Vec<Operation>) -> (Vec<Operation>, bool) {
 /// fonds de couleur, logos dessinés) : chaque image devient un formulaire vide, le texte est
 /// retiré des pages et des formulaires. Rend aussi les pages qui peuvent garder des tracés.
 fn sans_texte_ni_images(octets: &[u8], nom: &str) -> Option<(Arc<Vec<u8>>, HashSet<usize>)> {
+    sans_le_texte(octets, nom, false)
+}
+
+/// Le PDF sans son texte, pour rendre ce qui est dessous : ses tracés seuls, ou ses tracés et ses
+/// images si `garder_images` (les masques d'une couleur, des tracés, restent toujours). Le texte
+/// est retiré des pages et des formulaires ; une image retirée devient un formulaire vide. Rend
+/// aussi les pages où il peut rester quelque chose ; `None` s'il n'en reste sur aucune.
+pub(crate) fn sans_le_texte(
+    octets: &[u8],
+    nom: &str,
+    garder_images: bool,
+) -> Option<(Arc<Vec<u8>>, HashSet<usize>)> {
     let mut document = charger(octets, nom).ok()?;
     for objet in document.objects.values_mut() {
         let Object::Stream(flux) = objet else {
             continue;
         };
         match flux.dict.get(b"Subtype").and_then(Object::as_name) {
+            Ok(b"Image") if garder_images || est_un_pochoir(&flux.dict) => {}
             Ok(b"Image") => {
                 *flux = Stream::new(
                     dictionary! {
@@ -826,7 +891,7 @@ fn sans_texte_ni_images(octets: &[u8], nom: &str) -> Option<(Arc<Vec<u8>>, HashS
                     .ok()
                     .and_then(|octets| Content::decode(&octets).ok())
                     && let Ok(allege) = (Content {
-                        operations: sans_texte(contenu.operations).0,
+                        operations: sans_texte(contenu.operations, garder_images).0,
                     })
                     .encode()
                 {
@@ -841,7 +906,7 @@ fn sans_texte_ni_images(octets: &[u8], nom: &str) -> Option<(Arc<Vec<u8>>, HashS
         let Ok(contenu) = Content::decode(&document.get_page_content(page)) else {
             continue;
         };
-        let (gardees, trace) = sans_texte(contenu.operations);
+        let (gardees, trace) = sans_texte(contenu.operations, garder_images);
         if trace {
             avec_traces.insert(numero as usize - 1);
         }
@@ -1102,6 +1167,9 @@ mod tests {
             format: Format::Jpeg,
             cle,
             pixels: (300, 150),
+            ordre: 1,
+            matrice: [largeur / 300.0, 0.0, 0.0, hauteur / 150.0, gauche, 40.0],
+            visible: None,
         };
         let arial = police("Arial", false);
         let mut logo = page(ecrire("Courrier", 72.0, 200.0, 12.0, &arial));

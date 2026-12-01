@@ -1144,6 +1144,8 @@ export interface OptionsExcel {
 }
 /** Les tableaux de PDF dans des classeurs Excel (« nom.xlsx ») ; avancement par l'événement « progression-conversion ». */
 export const pdfEnExcel = (fichiers: string[], dossier: string, options: OptionsExcel) => invoke<Conversions>("pdf_en_excel", { fichiers, dossier, options });
+/** PDF en présentations PowerPoint modifiables (« nom.pptx »), une diapositive par page ; avancement par l'événement « progression-conversion ». */
+export const pdfEnPowerpoint = (fichiers: string[], dossier: string) => invoke<Conversions>("pdf_en_powerpoint", { fichiers, dossier });
 /** PDF numérisés rendus cherchables (OCR, moteur du système) : chacun devient « … - texte reconnu.pdf » dans `dossier`. */
 export const reconnaitreTexte = (fichiers: string[], dossier: string) => invoke<Conversions>("reconnaitre_texte", { fichiers, dossier });
 /** Le PDF semble-t-il numérisé (aucun texte sur ses premières pages) ? */

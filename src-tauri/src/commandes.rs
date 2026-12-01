@@ -932,6 +932,27 @@ pub async fn pdf_en_excel<R: tauri::Runtime>(
     .await
 }
 
+/// Des PDF en présentations PowerPoint modifiables (« nom.pptx ») : une diapositive par page.
+/// L'avancement est annoncé par l'événement `progression-conversion` : fichiers faits, fichiers,
+/// pages faites du fichier en cours, ses pages.
+#[tauri::command]
+pub async fn pdf_en_powerpoint<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    dossier: String,
+) -> Result<Conversions, Erreur> {
+    en_arriere_plan(move || {
+        crate::pdf_en_powerpoint::pdf_en_powerpoint(
+            &fichiers,
+            &dossier,
+            |fait, total, page, pages| {
+                let _ = app.emit("progression-conversion", (fait, total, page, pages));
+            },
+        )
+    })
+    .await
+}
+
 /// PDF numérisés rendus cherchables (OCR, moteur du système) : chacun devient « … - texte
 /// reconnu.pdf » dans `dossier`. L'avancement est annoncé par l'événement `progression-conversion` :
 /// fichiers faits, fichiers, pages lues du fichier en cours, ses pages à lire.

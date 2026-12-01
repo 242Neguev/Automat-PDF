@@ -16,7 +16,7 @@ use hayro::hayro_interpret::{
     TransformExt, interpret_page,
 };
 use hayro::hayro_syntax::object::Name;
-use hayro::vello_cpu::kurbo::{Affine, BezPath, PathEl, Point, Rect};
+use hayro::vello_cpu::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use lopdf::Object;
 
 use crate::docx::Format;
@@ -63,6 +63,40 @@ pub struct ImagePlacee {
     pub cle: u128,
     /// Sa définition d'origine, en pixels (largeur, hauteur).
     pub pixels: (u32, u32),
+    /// Son rang parmi les dessins de la page (tracés et images) : ce qui est dessiné après passe
+    /// devant.
+    pub ordre: usize,
+    /// Sa matrice (a, b, c, d, e, f) : du pixel (x, y) de l'image, depuis son coin haut gauche,
+    /// au point (a x + c y + e, b x + d y + f) de la page affichée. Elle dit si l'image est
+    /// tournée ou retournée.
+    pub matrice: [f64; 6],
+    /// Sa partie visible (gauche, haut, droite, bas), quand une découpe en cache une partie : une
+    /// photo recadrée dans son cadre ; vide quand rien n'en reste visible.
+    pub visible: Option<[f64; 4]>,
+}
+
+impl ImagePlacee {
+    /// Sa partie visible sur la page : gauche, haut, droite, bas.
+    pub fn boite_visible(&self) -> [f64; 4] {
+        self.visible.unwrap_or([
+            self.gauche,
+            self.haut,
+            self.gauche + self.largeur,
+            self.haut + self.hauteur,
+        ])
+    }
+}
+
+/// Une surface peinte de la page (forme pleine, fond, voile), relevée en `Images::Affichees` : sa
+/// boîte sur la page affichée, découpe comprise, et son rang parmi les dessins de la page (comme
+/// `ImagePlacee::ordre`) : ce qu'elle cache, ou ce qui la cache.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Aplat {
+    pub ordre: usize,
+    pub gauche: f64,
+    pub haut: f64,
+    pub droite: f64,
+    pub bas: f64,
 }
 
 /// Ce que le relevé fait des images.
@@ -109,8 +143,15 @@ pub struct Page {
     /// Ce qui ne se reprend pas en texte ni en image : tracés (dessins, cadres), caractères sans
     /// équivalent Unicode. Une page qui n'a que cela est reprise en image.
     pub autres_traces: usize,
+    /// Parmi eux, ses caractères sans équivalent Unicode (illisibles).
+    pub illisibles: usize,
     /// Ses traits simples, en `Images::Aucune` seulement.
     pub traits: Vec<Trait>,
+    /// Ses surfaces peintes, en `Images::Affichees` seulement.
+    pub aplats: Vec<Aplat>,
+    /// Trop de surfaces peintes pour les suivre toutes (une carte, un graphique très fin) :
+    /// `aplats` n'en garde qu'une partie.
+    pub trop_d_aplats: bool,
 }
 
 /// Images déjà encodées, d'après leur clé : une même image (logo) revient souvent sur chaque page.
@@ -178,6 +219,10 @@ struct Releve<'e> {
     par_defaut: Arc<Police>,
     encodees: &'e mut Encodees,
     images: Images,
+    /// Dessins (tracés et images) déjà faits sur la page.
+    dessins: usize,
+    /// Boîtes des découpes en cours, chacune dans la précédente (page affichée).
+    decoupes: Vec<Rect>,
 }
 
 fn encoder_png(donnees: ImageData, alpha: Option<LumaData>) -> Option<Vec<u8>> {
@@ -253,6 +298,8 @@ fn encoder(image: &RasterImage<'_>, cible: (u32, u32)) -> Option<(Arc<Vec<u8>>, 
 
 /// Traits relevés au plus sur une page : un plan ou une carte en a des milliers, sans champ à remplir.
 const TRAITS_MAX: usize = 20_000;
+/// Surfaces peintes relevées au plus sur une page.
+const APLATS_MAX: usize = 20_000;
 /// Épaisseur, en points, au-dessous de laquelle un rectangle plein est un trait.
 const TRAIT_FIN: f64 = 2.5;
 
@@ -365,13 +412,32 @@ fn classer(traits: &mut Vec<Trait>, points: &[Point], courbe: bool, ferme: bool,
 impl<'a> Device<'a> for Releve<'_> {
     fn draw_path(&mut self, chemin: &BezPath, proprietes: DrawProps<'a>, mode: &DrawMode) {
         self.page.autres_traces += 1;
+        self.dessins += 1;
         if self.images == Images::Aucune {
             relever_traits(&mut self.page.traits, chemin, proprietes.transform, mode);
         }
+        if self.images == Images::Affichees
+            && matches!(mode, DrawMode::Fill(_) | DrawMode::FillAndStroke(..))
+        {
+            let boite = proprietes
+                .transform
+                .transform_rect_bbox(chemin.bounding_box());
+            self.relever_aplat(boite);
+        }
     }
-    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_clip_path(&mut self, decoupe: &ClipPath) {
+        // Le chemin d'une découpe est déjà placé sur la page affichée.
+        let boite = decoupe.path.bounding_box();
+        let boite = self
+            .decoupes
+            .last()
+            .map_or(boite, |avant| avant.intersect(boite));
+        self.decoupes.push(boite);
+    }
     fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
-    fn pop_clip(&mut self) {}
+    fn pop_clip(&mut self) {
+        self.decoupes.pop();
+    }
     fn pop_transparency_group(&mut self) {}
 
     fn draw_glyph_run(&mut self, suite: &GlyphRun<'_, 'a>, props: DrawProps<'a>, mode: &DrawMode) {
@@ -391,13 +457,25 @@ impl<'a> Device<'a> for Releve<'_> {
     }
 
     fn draw_image(&mut self, image: Image<'a, '_>, props: ImageDrawProps<'a>) {
+        self.dessins += 1;
         if self.images == Images::Aucune {
             return;
         }
         let transform = props.transform;
-        // Les pochoirs (masques d'une couleur) ne sont pas des illustrations.
-        let Image::Raster(image) = image else {
-            return;
+        // Les pochoirs (masques d'une couleur) ne sont pas des illustrations : ils peignent, comme
+        // un tracé.
+        let image = match image {
+            Image::Raster(image) => image,
+            Image::Stencil(pochoir) => {
+                if self.images == Images::Affichees {
+                    let (largeur, hauteur) =
+                        (f64::from(pochoir.width()), f64::from(pochoir.height()));
+                    self.relever_aplat(
+                        transform.transform_rect_bbox(Rect::new(0.0, 0.0, largeur, hauteur)),
+                    );
+                }
+                return;
+            }
         };
         let (largeur, hauteur) = (f64::from(image.width()), f64::from(image.height()));
         let coins = [
@@ -451,6 +529,19 @@ impl<'a> Device<'a> for Releve<'_> {
                 encodee
             }
         };
+        // Une découpe qui cache une partie de l'image (plus d'un demi-point d'un côté) : sa partie
+        // visible.
+        let visible = self.decoupes.last().and_then(|decoupe| {
+            let boite = decoupe.intersect(Rect::new(gauche, haut, droite, bas));
+            if !(boite.width() > 0.0 && boite.height() > 0.0) {
+                return Some([gauche, haut, gauche, haut]);
+            }
+            let cachee = boite.x0 - gauche > 0.5
+                || boite.y0 - haut > 0.5
+                || droite - boite.x1 > 0.5
+                || bas - boite.y1 > 0.5;
+            cachee.then_some([boite.x0, boite.y0, boite.x1, boite.y1])
+        });
         self.page.images.push(ImagePlacee {
             gauche,
             haut,
@@ -460,11 +551,36 @@ impl<'a> Device<'a> for Releve<'_> {
             format,
             cle,
             pixels: (image.width(), image.height()),
+            ordre: self.dessins,
+            matrice: transform.as_coeffs(),
+            visible,
         });
     }
 }
 
 impl Releve<'_> {
+    /// Une surface peinte, dans sa boîte sur la page affichée, découpe comprise.
+    fn relever_aplat(&mut self, boite: Rect) {
+        let boite = self
+            .decoupes
+            .last()
+            .map_or(boite, |decoupe| decoupe.intersect(boite));
+        if !(boite.width() > 0.0 && boite.height() > 0.0) {
+            return;
+        }
+        if self.page.aplats.len() >= APLATS_MAX {
+            self.page.trop_d_aplats = true;
+            return;
+        }
+        self.page.aplats.push(Aplat {
+            ordre: self.dessins,
+            gauche: boite.x0,
+            haut: boite.y0,
+            droite: boite.x1,
+            bas: boite.y1,
+        });
+    }
+
     /// Un caractère ; `matrice` place son glyphe (1 000 unités par cadratin) sur la page affichée.
     fn relever(
         &mut self,
@@ -478,6 +594,7 @@ impl Releve<'_> {
             Some(BfString::String(texte)) => texte,
             None => {
                 self.page.autres_traces += 1;
+                self.page.illisibles += 1;
                 return;
             }
         };
@@ -669,6 +786,8 @@ pub fn relever_une_a_une(
             par_defaut,
             encodees: &mut encodees,
             images,
+            dessins: 0,
+            decoupes: Vec::new(),
         };
         interpret_page(page, &mut contexte, &mut releve);
         let page = releve.page;

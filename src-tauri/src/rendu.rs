@@ -259,6 +259,27 @@ pub(crate) fn rendre_sur_transparent(
     page: usize,
     dpi: u32,
 ) -> Result<Option<Vec<u8>>, Erreur> {
+    rendre_si_dessine(octets, nom, page, dpi, false)
+}
+
+/// Comme `rendre_sur_transparent`, mais sur fond blanc, sans transparence (le fond d'une
+/// diapositive) ; `None` si rien n'y est dessiné.
+pub(crate) fn rendre_sur_blanc_si_dessine(
+    octets: Arc<Vec<u8>>,
+    nom: &str,
+    page: usize,
+    dpi: u32,
+) -> Result<Option<Vec<u8>>, Erreur> {
+    rendre_si_dessine(octets, nom, page, dpi, true)
+}
+
+fn rendre_si_dessine(
+    octets: Arc<Vec<u8>>,
+    nom: &str,
+    page: usize,
+    dpi: u32,
+    sur_blanc: bool,
+) -> Result<Option<Vec<u8>>, Erreur> {
     let pdf = ouvrir(pour_l_affichage(octets), nom)?;
     let page = pdf
         .pages()
@@ -299,13 +320,31 @@ pub(crate) fn rendre_sur_transparent(
     if !dessine {
         return Ok(None);
     }
+    // Sur blanc : chaque pixel posé sur le blanc selon sa transparence.
+    let (pixels, couleurs) = if sur_blanc {
+        let rvb: Vec<u8> = rvba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[rouge, vert, bleu, alpha]| {
+                let sur = |c: u8| {
+                    ((u16::from(c) * u16::from(alpha) + 255 * (255 - u16::from(alpha)) + 127) / 255)
+                        as u8
+                };
+                [sur(rouge), sur(vert), sur(bleu)]
+            })
+            .collect();
+        (rvb, ExtendedColorType::Rgb8)
+    } else {
+        (rvba, ExtendedColorType::Rgba8)
+    };
     let mut sortie = Vec::new();
     PngEncoder::new(&mut sortie)
         .write_image(
-            &rvba,
+            &pixels,
             u32::from(pixmap.width()),
             u32::from(pixmap.height()),
-            ExtendedColorType::Rgba8,
+            couleurs,
         )
         .map_err(|erreur| {
             Erreur::simple(format!(

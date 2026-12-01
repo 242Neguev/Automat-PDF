@@ -51,6 +51,7 @@ mod outlook;
 mod ouverture;
 mod pdf;
 mod pdf_en_excel;
+mod pdf_en_powerpoint;
 mod pdf_en_texte;
 mod pdf_en_word;
 mod pdfa;
@@ -61,6 +62,7 @@ mod pkcs12;
 mod police;
 mod police_origine;
 mod powershell;
+mod pptx;
 mod preparation;
 mod recherche_dossier;
 mod rendu;
@@ -327,6 +329,7 @@ pub fn run() {
             commandes::reconnaitre_texte,
             commandes::pdf_en_texte,
             commandes::pdf_en_excel,
+            commandes::pdf_en_powerpoint,
             commandes::semble_numerise,
             commandes::reconnaitre_lecture,
             commandes::enregistrer_lecture,

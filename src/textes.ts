@@ -823,7 +823,7 @@ export const textes = {
       titre: "Office en PDF",
       description: "Word, Excel, PowerPoint",
       sousTitre: "Convertir des documents Word, des classeurs Excel et des présentations PowerPoint en PDF.",
-      motsCles: "word excel powerpoint docx xlsx pptx doc xls ppt document classeur présentation convertir transformer, word en pdf, excel en pdf, powerpoint en pdf",
+      motsCles: "word excel powerpoint docx xlsx pptx doc xls ppt document classeur présentation convertir transformer, word en pdf, excel en pdf, powerpoint en pdf, pptx en pdf",
     },
     pdfEnWord: {
       titre: "PDF en Word",
@@ -836,6 +836,12 @@ export const textes = {
       description: "Tableaux en classeur (.xlsx)",
       sousTitre: "Retrouver les tableaux de PDF et les enregistrer dans des classeurs Excel, sans Excel : montants, pourcentages et dates deviennent de vrais nombres.",
       motsCles: "excel xlsx classeur classeurs tableur feuille calcul tableau tableaux colonnes lignes chiffres montants relevé relevés bancaire extraire exporter convertir transformer calc numbers, pdf en xlsx",
+    },
+    pdfEnPowerpoint: {
+      titre: "PDF en PowerPoint",
+      description: "Présentation modifiable (.pptx)",
+      sousTitre: "Convertir des PDF en présentations PowerPoint modifiables, sans PowerPoint : une diapositive par page, son texte dans des zones modifiables, ses images à leur place.",
+      motsCles: "powerpoint pptx ppt présentation présentations diapositive diapositives diaporama slides keynote impress modifier modifiable réutiliser reprendre convertir transformer, pdf en pptx, pdf en diaporama, pdf en présentation",
     },
     pdfEnTexte: {
       titre: "PDF en texte",
@@ -1932,6 +1938,18 @@ export const textes = {
       echecs: (n: number) => `${n} PDF sans fichier texte :`,
       progression: (fichier: number, fichiers: number, page: number, pages: number) =>
         fichiers > 1 ? `Fichier ${fichier} sur ${fichiers} · reconnaissance du texte, page ${page} sur ${pages}` : `Reconnaissance du texte : page ${page} sur ${pages}`,
+    },
+    powerpoint: {
+      deposer: "Glissez vos PDF ici",
+      deposerDetail: "Chacun deviendra une présentation PowerPoint modifiable (.pptx).",
+      aide: "Chaque page devient une diapositive au même format. Son texte est repris dans des zones de texte modifiables, à sa place, avec sa police, sa taille et sa couleur ; ses images sont posées à leur place ; ses formes, ses fonds et ses graphiques forment le fond de la diapositive. PowerPoint n'est pas nécessaire, et les PDF ne sont pas modifiés. Relisez la présentation obtenue. Un PDF numérisé sans texte reconnu ne donne que des images : reconnaissez d'abord son texte (outil Reconnaître le texte).",
+      bouton: "Enregistrer en PowerPoint…",
+      choisirDossier: "Dossier où enregistrer les présentations PowerPoint",
+      cree: (n: number) => `${n} présentation${n > 1 ? "s" : ""} PowerPoint enregistrée${n > 1 ? "s" : ""}`,
+      aucun: "Aucune présentation n'a été enregistrée",
+      echecs: (n: number) => `${n} PDF sans présentation :`,
+      progression: (fichier: number, fichiers: number, page: number, pages: number) =>
+        fichiers > 1 ? `Fichier ${fichier} sur ${fichiers} · diapositive ${page} sur ${pages}` : `Diapositive ${page} sur ${pages}`,
     },
     excel: {
       deposer: "Glissez vos PDF ici",
