@@ -79,7 +79,7 @@ fn texte(document: &Document, dictionnaire: &Dictionary, cle: &[u8]) -> Option<S
 }
 
 /// Les feuilles d'un arbre de noms (/Names et /Kids).
-fn feuilles<'a>(
+pub(crate) fn feuilles<'a>(
     document: &'a Document,
     noeud: &'a Dictionary,
     sortie: &mut Vec<&'a Object>,
@@ -101,7 +101,7 @@ fn feuilles<'a>(
 }
 
 /// Le fichier d'une spécification de fichier : son flux /EF (/UF, sinon /F), et son objet.
-fn fichier<'a>(
+pub(crate) fn fichier<'a>(
     document: &'a Document,
     specification: &'a Dictionary,
 ) -> Option<(&'a Stream, Option<ObjectId>)> {
@@ -203,7 +203,7 @@ fn specifications(document: &Document) -> Vec<Trouvee<'_>> {
 }
 
 /// Le nom d'une pièce jointe : celui que le PDF lui donne (/UF, puis /F…).
-fn nom(document: &Document, specification: &Dictionary) -> String {
+pub(crate) fn nom(document: &Document, specification: &Dictionary) -> String {
     [b"UF".as_slice(), b"F", b"Unix", b"DOS", b"Mac"]
         .into_iter()
         .find_map(|cle| texte(document, specification, cle))

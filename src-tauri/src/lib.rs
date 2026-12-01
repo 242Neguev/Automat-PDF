@@ -37,6 +37,7 @@ mod ltv;
 #[cfg(target_os = "macos")]
 mod mail;
 mod marques;
+mod medias;
 mod memoire;
 mod messagerie;
 #[cfg(test)]
@@ -282,6 +283,8 @@ pub fn run() {
             commandes::navigation_pdf,
             commandes::calques_lecture,
             commandes::enregistrer_piece_jointe,
+            commandes::lire_media,
+            commandes::enregistrer_media,
             commandes::enregistrer_pieces_jointes,
             commandes::ouvrir_piece_jointe,
             commandes::commentaires_pdf,

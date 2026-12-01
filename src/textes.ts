@@ -222,6 +222,17 @@ export const textes = {
       enregistrees: (n: number) => `${n} pièce${n > 1 ? "s" : ""} jointe${n > 1 ? "s" : ""} enregistrée${n > 1 ? "s" : ""}`,
       dans: (dossier: string) => `Dans « ${dossier} »`,
     },
+    /** Vidéos et sons d'un PDF, joués sur leur page (1.4.0). */
+    medias: {
+      lire: (nom: string) => `Lire la vidéo « ${nom} »`,
+      ecouter: (nom: string) => `Écouter le son « ${nom} »`,
+      arreter: "Arrêter",
+      enregistrer: (nom: string) => `Enregistrer « ${nom} »… Automat-PDF ne lit pas ce format : un autre lecteur de vidéos l'ouvrira.`,
+      internet: (nom: string) => `Ouvrir « ${nom} » sur Internet`,
+      absent: (nom: string) => `« ${nom} » n'est pas dans le PDF : c'est un fichier qui l'accompagnait. Demandez-le à l'auteur du document.`,
+      videoEnregistree: "Vidéo enregistrée",
+      sonEnregistre: "Son enregistré",
+    },
     /** Panneau des calques du PDF (0.10.0). */
     calques: {
       onglet: "Calques",

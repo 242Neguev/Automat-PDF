@@ -530,6 +530,24 @@ pub async fn enregistrer_piece_jointe(
         .await
 }
 
+/// Le contenu d'une vidéo ou d'un son du PDF (1.4.0), désigné par son rang et son nom : le lecteur
+/// le joue sur sa page.
+#[tauri::command]
+pub async fn lire_media(chemin: String, rang: usize, nom: String) -> Result<Response, Erreur> {
+    en_arriere_plan(move || operations::lire_media(&chemin, rang, &nom).map(Response::new)).await
+}
+
+/// Enregistre dans `sortie` une vidéo ou un son du PDF.
+#[tauri::command]
+pub async fn enregistrer_media(
+    chemin: String,
+    rang: usize,
+    nom: String,
+    sortie: String,
+) -> Result<(), Erreur> {
+    en_arriere_plan(move || operations::enregistrer_media(&chemin, rang, &nom, &sortie)).await
+}
+
 /// Enregistre toutes les pièces jointes du PDF dans `dossier` ; rend les fichiers écrits.
 #[tauri::command]
 pub async fn enregistrer_pieces_jointes(

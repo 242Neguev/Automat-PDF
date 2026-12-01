@@ -69,6 +69,8 @@ pub struct Navigation {
     /// Le panneau que le PDF demande d'ouvrir (son mode de page) : « signets », « pieces » ou
     /// « calques ».
     pub panneau: Option<String>,
+    /// Ses vidéos et ses sons, dans l'ordre des pages (1.4.0).
+    pub medias: Vec<crate::medias::Media>,
 }
 
 /// Une adresse que le lecteur peut ouvrir sans risque : une page web ou un e-mail, sans espace ni
@@ -129,6 +131,7 @@ pub fn navigation(document: &Document) -> Navigation {
         pieces_jointes: pieces_jointes::lister(document),
         calques: calques::lire(document),
         panneau: panneau_demande(document),
+        medias: crate::medias::lister(document),
     }
 }
 

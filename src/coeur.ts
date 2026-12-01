@@ -383,6 +383,33 @@ export interface NavigationPdf {
   calques: CalquesPdf;
   /** Le panneau que le PDF demande d'ouvrir (son mode de page). */
   panneau: "signets" | "pieces" | "calques" | null;
+  /** Ses vidéos et ses sons, dans l'ordre des pages (1.4.0). */
+  medias: MediaPdf[];
+}
+
+/** Une vidéo ou un son d'un PDF (medias.rs, 1.4.0). */
+export interface MediaPdf {
+  /** Son rang dans le document : avec son nom, il le désigne pour le lire. */
+  rang: number;
+  page: number;
+  /** Le cadre où le jouer, en points de la page affichée, depuis son coin en haut à gauche. */
+  x: number;
+  y: number;
+  largeur: number;
+  hauteur: number;
+  sorte: "video" | "son";
+  nom: string;
+  /** Le type donné à son contenu pour le jouer (« video/mp4 »). */
+  typeMime: string;
+  taille: number | null;
+  /**
+   * lisible : le lecteur le joue ; format : intégré, dans un format qu'il ne joue pas (il
+   * s'enregistre) ; internet : il s'ouvre dans le navigateur ; absent : un fichier à côté du PDF.
+   */
+  source: "lisible" | "format" | "internet" | "absent";
+  adresse: string | null;
+  /** Le PDF dessine lui-même son affiche ; sinon le lecteur montre un cadre. */
+  dessine: boolean;
 }
 
 /** Une pièce jointe d'un PDF (pieces_jointes.rs). */
@@ -869,6 +896,12 @@ export const reverrouillerLecture = (chemin: string) => invoke<void>("reverrouil
 
 /** Affichage des calques choisi dans le lecteur (null : celui du PDF), en mémoire seulement : le fichier ne change pas. */
 export const calquesLecture = (chemin: string, choix: VisibiliteCalque[] | null) => invoke<void>("calques_lecture", { chemin, choix });
+
+/** Le contenu d'une vidéo ou d'un son du PDF, pour le jouer sur sa page (1.4.0). */
+export const lireMedia = (chemin: string, rang: number, nom: string) => invoke<ArrayBuffer>("lire_media", { chemin, rang, nom });
+
+/** Enregistre dans `sortie` une vidéo ou un son du PDF (un format que le lecteur ne joue pas). */
+export const enregistrerMedia = (chemin: string, rang: number, nom: string, sortie: string) => invoke<void>("enregistrer_media", { chemin, rang, nom, sortie });
 
 /** Enregistre dans `sortie` une pièce jointe du PDF. */
 export const enregistrerPieceJointe = (chemin: string, rang: number, nom: string, sortie: string) =>

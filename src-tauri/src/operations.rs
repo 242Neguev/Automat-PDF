@@ -1018,6 +1018,18 @@ pub fn calques_lecture(chemin: &str, choix: Option<Vec<Visibilite>>) -> Result<(
     })
 }
 
+/// Le contenu d'une vidéo ou d'un son du PDF, désigné par son rang et son nom (1.4.0).
+pub fn lire_media(chemin: &str, rang: usize, nom: &str) -> Result<Vec<u8>, Erreur> {
+    let document = pdf::charger(&memoire::pdf(chemin)?, &nom_de(chemin))?;
+    crate::medias::contenu(&document, rang, nom)
+}
+
+/// Enregistre dans `sortie` une vidéo ou un son du PDF : pour l'ouvrir avec un autre logiciel
+/// quand le lecteur ne sait pas le jouer.
+pub fn enregistrer_media(chemin: &str, rang: usize, nom: &str, sortie: &str) -> Result<(), Erreur> {
+    fichiers::enregistrer(sortie, &lire_media(chemin, rang, nom)?)
+}
+
 /// Enregistre dans `sortie` une pièce jointe d'un PDF, désignée par son rang et son nom.
 pub fn enregistrer_piece_jointe(
     chemin: &str,

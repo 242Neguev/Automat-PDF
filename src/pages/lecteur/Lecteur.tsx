@@ -54,6 +54,9 @@ import {
   enregistrerPiecesJointes,
   ouvrirPieceJointe,
   type PieceJointePdf,
+  lireMedia,
+  enregistrerMedia,
+  type MediaPdf,
   type VisibiliteCalque,
   ouvrirFichier,
   ouvrirLien,
@@ -148,6 +151,7 @@ import { PropositionLecteurParDefaut } from "./LecteurParDefaut";
 import PleinEcran from "./PleinEcran";
 import { BarreLecture, CommandesVoix, useLectureVoix } from "./LectureVoix";
 import { CoucheImagesPdf } from "./ImagesPdf";
+import { CoucheMedias, type MediaJoue } from "./Medias";
 import { MAC } from "../../systeme";
 import { imagesDe, motsDe, oublierTextes, textesDe } from "./textes";
 import { useReconnaissance } from "../commun/reconnaissance";
@@ -325,6 +329,26 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
    * encore lus), la qualité de l'image, le travail en cours, et la dernière capture enregistrée.
    */
   const [capturer, setCapturer] = useState(false);
+  /** La vidéo ou le son qui se joue sur sa page (1.4.0) : son rang, et l'adresse de son contenu. */
+  const [mediaJoue, setMediaJoue] = useState<MediaJoue | null>(null);
+  const mediaJoueActuel = useRef<MediaJoue | null>(null);
+  mediaJoueActuel.current = mediaJoue;
+  // Une vidéo s'arrête quand on change de document ou d'outil, avec Échap, et quand le lecteur se ferme.
+  useEffect(() => arreterMedia(), [chemin, annoter, capturer, preparer]);
+  useEffect(() => {
+    if (!mediaJoue) return;
+    const touche = (evenement: KeyboardEvent) => {
+      if (evenement.key === "Escape") arreterMedia();
+    };
+    window.addEventListener("keydown", touche);
+    return () => window.removeEventListener("keydown", touche);
+  }, [mediaJoue]);
+  useEffect(
+    () => () => {
+      if (mediaJoueActuel.current) URL.revokeObjectURL(mediaJoueActuel.current.adresse);
+    },
+    [],
+  );
   const [capture, setCapture] = useState<{ page: number; zone: ZonePoints } | null>(null);
   const [texteCapture, setTexteCapture] = useState<{ texte: string; mots: number } | null>(null);
   const [qualiteCapture, setQualiteCapture] = useState<QualiteCapture>("300");
@@ -1057,6 +1081,49 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
     if (!chemin) return;
     try {
       onChoisir(await ouvrirPieceJointe(chemin, piece.rang, piece.nom));
+    } catch (e) {
+      signalerErreur(e);
+    }
+  }
+
+  /**
+   * Joue une vidéo ou un son du PDF sur sa page. Un format que le lecteur ne joue pas s'enregistre ;
+   * une vidéo sur Internet s'ouvre dans le navigateur, après accord ; rien n'est chargé d'Internet.
+   */
+  async function lancerMedia(media: MediaPdf) {
+    if (!chemin) return;
+    if (media.source === "internet" && media.adresse) return setLienExterne(media.adresse);
+    if (media.source === "absent") return void notifications.show({ color: "orange", message: t.medias.absent(media.nom), autoClose: 8000 });
+    if (media.source === "format") return void enregistrerUnMedia(media);
+    try {
+      const octets = await lireMedia(chemin, media.rang, media.nom);
+      const adresse = URL.createObjectURL(new Blob([octets], { type: media.typeMime }));
+      setMediaJoue((avant) => {
+        if (avant) URL.revokeObjectURL(avant.adresse);
+        return { rang: media.rang, adresse };
+      });
+    } catch (e) {
+      signalerErreur(e);
+    }
+  }
+
+  function arreterMedia() {
+    setMediaJoue((avant) => {
+      if (avant) URL.revokeObjectURL(avant.adresse);
+      return null;
+    });
+  }
+
+  /** Enregistre une vidéo ou un son du PDF (à côté du PDF d'abord), sous son nom. */
+  async function enregistrerUnMedia(media: MediaPdf) {
+    if (!chemin) return;
+    const nom = nomDeFichierSur(media.nom);
+    const extension = nom.includes(".") ? (nom.split(".").pop() ?? "") : "";
+    const sortie = await save({ defaultPath: aCote(chemin, nom), ...(extension ? { filters: [{ name: extension.toUpperCase(), extensions: [extension] }] } : {}) });
+    if (!sortie) return;
+    try {
+      await enregistrerMedia(chemin, media.rang, media.nom, sortie);
+      setPieceEnregistree({ titre: media.sorte === "son" ? t.medias.sonEnregistre : t.medias.videoEnregistree, detail: nomDe(sortie), chemin: sortie });
     } catch (e) {
       signalerErreur(e);
     }
@@ -2082,6 +2149,11 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                       onLien={(lien) => suivreLien(lien.destination, lien.adresse)}
                       piecesJointes={annoter || capturer || preparer ? undefined : navigation?.piecesJointes.filter((piece) => piece.page === index && piece.zone)}
                       onPieceJointe={montrerPieceJointe}
+                      coucheMedias={
+                        annoter || capturer || preparer || !navigation?.medias.some((media) => media.page === index) ? undefined : (
+                          <CoucheMedias medias={navigation.medias.filter((media) => media.page === index)} echelle={echelle} joue={mediaJoue} onLancer={(media) => void lancerMedia(media)} onArreter={arreterMedia} />
+                        )
+                      }
                       formulaire={
                         !annoter && !preparer && champsSurLesPages.some((champ) => champ.widgets.some((w) => w.page === index))
                           ? (versionImage) => (
@@ -2349,6 +2421,8 @@ interface PropsPage {
   /** Les pièces jointes de la page (celles qui ont un trombone), et le clic sur l'une d'elles. */
   piecesJointes?: PieceJointePdf[];
   onPieceJointe?: (piece: PieceJointePdf) => void;
+  /** Les vidéos et les sons de la page, et celui qui se joue (1.4.0). */
+  coucheMedias?: ReactNode;
   /** Champs du formulaire de la page ; reçoit la version de l'image affichée. */
   formulaire?: (versionImage: number) => ReactNode;
   /** Signatures numériques visibles sur la page : un clic les vérifie. */
@@ -2368,7 +2442,7 @@ interface PropsPage {
  * de l'écran. Les mots, invisibles, se sélectionnent et se copient ; ceux que la recherche trouve sont
  * surlignés.
  */
-function PageLecteur({ chemin, index, format, echelle, rotation, version, racine, requete, rangActuel, motLu, refPage, couche, liens, onLien, piecesJointes, onPieceJointe, formulaire, coucheSignatures, coucheChamps, coucheCapture, onMenuImage, imageMontree }: PropsPage) {
+function PageLecteur({ chemin, index, format, echelle, rotation, version, racine, requete, rangActuel, motLu, refPage, couche, liens, onLien, piecesJointes, onPieceJointe, coucheMedias, formulaire, coucheSignatures, coucheChamps, coucheCapture, onMenuImage, imageMontree }: PropsPage) {
   const boite = useRef<HTMLDivElement | null>(null);
   const [proche, setProche] = useState(false);
   /** L'image affichée, et la version du PDF qu'elle montre. */
@@ -2524,6 +2598,7 @@ function PageLecteur({ chemin, index, format, echelle, rotation, version, racine
               </button>
             );
           })}
+        {coucheMedias}
         {formulaire?.(image?.version ?? -1)}
         {coucheSignatures}
         {couche?.(mots)}
