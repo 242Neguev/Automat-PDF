@@ -1,18 +1,55 @@
 import { useMemo, useState } from "react";
 import { CloseButton, Grid, Group, Paper, SimpleGrid, Stack, Text, TextInput, Title, UnstyledButton } from "@mantine/core";
-import { IconSearch, IconShieldCheck, IconUpload } from "@tabler/icons-react";
+import { IconSearch, IconShieldCheck, IconUpload, IconVolume } from "@tabler/icons-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { nomDe } from "./donnees/chemins";
 import { ilYa, type DocumentRecent } from "./donnees/recents";
 import { chercher } from "./donnees/recherche";
 import { GROUPE_DE, texteDe, type DefinitionOutil, type Groupe, type Outil } from "./outils";
-import { TOUTES_EXTENSIONS } from "./pages/commun/reception";
+import { demanderLecture, TOUTES_EXTENSIONS } from "./pages/commun/reception";
 import Vignette from "./pages/commun/Vignette";
 import { ZoneDepot } from "./pages/commun/ZoneFichier";
 import { textes } from "./textes";
 import { varsTeinte } from "./theme";
 
 const t = textes.accueil;
+
+/** Ce que fait le lecteur sans être un outil (« lire à voix haute ») : la recherche y mène aussi. */
+interface EntreeLecteur {
+  lecteur: keyof typeof t.dansLeLecteur;
+  icone: typeof IconVolume;
+}
+const DANS_LE_LECTEUR: EntreeLecteur[] = [{ lecteur: "voix", icone: IconVolume }];
+const texteDeLEntree = (entree: EntreeLecteur | DefinitionOutil) => {
+  if (!("lecteur" in entree)) return texteDe(entree);
+  const { titre, description, motsCles } = t.dansLeLecteur[entree.lecteur];
+  return `${titre} · ${description} · ${motsCles}`;
+};
+
+/** Une entrée du lecteur, trouvée par la recherche : comme une tâche, de la teinte de « Relire ». */
+function TuileLecteur({ entree, onClick }: { entree: EntreeLecteur; onClick: () => void }) {
+  const Icone = entree.icone;
+  const { titre, description } = t.dansLeLecteur[entree.lecteur];
+  return (
+    <UnstyledButton className="tuile-outil" onClick={onClick} data-tuile-lecteur={entree.lecteur}>
+      <Paper withBorder p="sm">
+        <Group gap="sm" wrap="nowrap" align="center">
+          <span className="pastille pastille-moyenne" style={varsTeinte("corail")}>
+            <Icone size={22} stroke={1.7} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <Text fw={600} lh={1.3}>
+              {titre}
+            </Text>
+            <Text size="sm" c="dimmed" lh={1.3}>
+              {description}
+            </Text>
+          </div>
+        </Group>
+      </Paper>
+    </UnstyledButton>
+  );
+}
 
 /** Une tâche : sa pastille (la teinte de son groupe), son nom et ce qu'elle fait, en un seul bouton. */
 export function TuileOutil({ definition, onClick }: { definition: DefinitionOutil; onClick: () => void }) {
@@ -115,11 +152,17 @@ function PanneauReprendre({ recents, onLire }: { recents: DocumentRecent[]; onLi
 export default function Accueil({ groupes, recents, onLire, onOutil, onFichiers }: Props) {
   const [recherche, setRecherche] = useState("");
   const tous = useMemo(() => groupes.flatMap((groupe) => groupe.outils), [groupes]);
-  const trouves = useMemo(() => chercher(recherche, tous, texteDe), [recherche, tous]);
+  const trouves = useMemo(() => chercher<DefinitionOutil | EntreeLecteur>(recherche, [...tous, ...DANS_LE_LECTEUR], texteDeLEntree), [recherche, tous]);
 
   async function choisir() {
     const choisis = await open({ multiple: true, directory: false, filters: [{ name: t.filtre, extensions: TOUTES_EXTENSIONS }] });
     if (choisis) onFichiers(Array.isArray(choisis) ? choisis : [choisis]);
+  }
+
+  /** Lire à voix haute : un PDF à choisir, ouvert dans le lecteur avec le panneau de la voix. */
+  async function lireAVoixHaute() {
+    const choisi = await open({ multiple: false, directory: false, filters: [{ name: textes.lecteur.filtre, extensions: ["pdf"] }] });
+    if (typeof choisi === "string") demanderLecture({ sorte: "voix", chemin: choisi });
   }
 
   return (
@@ -185,9 +228,13 @@ export default function Accueil({ groupes, recents, onLire, onOutil, onFichiers 
         </Text>
       ) : (
         <SimpleGrid cols={{ base: 2, lg: 3 }} spacing="sm" verticalSpacing="sm">
-          {trouves.map((definition) => (
-            <TuileOutil key={definition.cle} definition={definition} onClick={() => onOutil(definition.cle)} />
-          ))}
+          {trouves.map((trouve) =>
+            "lecteur" in trouve ? (
+              <TuileLecteur key={trouve.lecteur} entree={trouve} onClick={() => void lireAVoixHaute()} />
+            ) : (
+              <TuileOutil key={trouve.cle} definition={trouve} onClick={() => onOutil(trouve.cle)} />
+            ),
+          )}
         </SimpleGrid>
       )}
     </Stack>

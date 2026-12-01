@@ -476,6 +476,45 @@ html[data-fenetre="verre"][data-mantine-color-scheme="light"] {
   background: rgba(255, 140, 0, 0.55);
   outline: 2px solid rgba(255, 120, 0, 0.9);
 }
+/* Lire à voix haute : le mot prononcé, qui glisse d'un mot au suivant. */
+.surlignage-voix {
+  position: absolute;
+  transform-origin: 0 0;
+  border-radius: 3px;
+  background: rgba(20, 184, 166, 0.3);
+  outline: 2px solid rgba(13, 148, 136, 0.85);
+  outline-offset: 1px;
+  pointer-events: none;
+  transition:
+    left 80ms ease-out,
+    top 80ms ease-out,
+    width 80ms ease-out;
+}
+/* La barre de la lecture en cours : collée en bas de la zone des pages. Son ancre n'a pas de hauteur
+   (elle ne rallonge pas le défilement) : la barre s'élève au-dessus, centrée même quand la page
+   déborde sur le côté. */
+.barre-voix-ancre {
+  position: sticky;
+  bottom: 14px;
+  left: 0;
+  z-index: 6;
+  height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  pointer-events: none;
+}
+/* Posée sur la page (blanche) : pas de verre, qui y paraîtrait blanc, mais une surface opaque, claire
+   ou sombre selon le thème. */
+.mantine-Paper-root.barre-voix {
+  flex-shrink: 0;
+  pointer-events: auto;
+  background-color: var(--mantine-color-body);
+}
+.barre-voix__icone {
+  flex-shrink: 0;
+  color: var(--mantine-color-teal-6);
+}
 
 /* Comparer deux PDF : les différences posées sur les pages (ajouté en vert, supprimé en rouge,
    modifié en ambre, déplacé en bleu), comme un surligneur ; un trait là où manque le texte de

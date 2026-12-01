@@ -140,6 +140,7 @@ import ColonneCalques from "./Calques";
 import FenetreImpression from "./Impression";
 import { PropositionLecteurParDefaut } from "./LecteurParDefaut";
 import PleinEcran from "./PleinEcran";
+import { BarreLecture, CommandesVoix, useLectureVoix } from "./LectureVoix";
 import { MAC } from "../../systeme";
 import { imagesDe, motsDe, oublierTextes, textesDe } from "./textes";
 import { useReconnaissance } from "../commun/reconnaissance";
@@ -559,6 +560,42 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
     zone.scrollTop += page.getBoundingClientRect().top - zone.getBoundingClientRect().top - MARGE + decalage;
   }
 
+  /**
+   * Lire à voix haute (1.2.0) : la page lue vient à l'écran si elle n'y est pas ; le mot prononcé,
+   * dès qu'il en sort, revient au tiers de la hauteur, comme un résultat de recherche.
+   */
+  const lectureVoix = useLectureVoix(chemin, formats?.length ?? 0, (page, mot) => {
+    const zone = defilement.current;
+    const element = pages.current[page];
+    const format = formats?.[page];
+    if (!zone || !element || !format) return;
+    const cadreZone = zone.getBoundingClientRect();
+    const cadrePage = element.getBoundingClientRect();
+    if (!mot) {
+      if (cadrePage.bottom < cadreZone.top + 60 || cadrePage.top > cadreZone.bottom - 60) allerA(page);
+      return;
+    }
+    const haut = hautAffiche(format, mot.x, mot.y, rotation_.current) * echelle_.current;
+    const aLEcran = cadrePage.top + haut;
+    if (aLEcran < cadreZone.top + 40 || aLEcran > cadreZone.bottom - zone.clientHeight / 5) allerA(page, haut - zone.clientHeight / 3);
+  });
+  const { arreter: arreterVoix } = lectureVoix;
+  const voixEnCours = lectureVoix.lecture !== null;
+  // Hors du lecteur, la voix se tait ; Échap l'arrête (sauf dans un champ de saisie, qui garde son Échap).
+  useEffect(() => {
+    if (!actif) arreterVoix();
+  }, [actif, arreterVoix]);
+  useEffect(() => {
+    if (!actif || !voixEnCours || pleinEcran) return;
+    const touche = (evenement: KeyboardEvent) => {
+      const cible = evenement.target as HTMLElement | null;
+      if (evenement.key !== "Escape" || cible?.closest("input, textarea, [contenteditable=true]")) return;
+      arreterVoix();
+    };
+    window.addEventListener("keydown", touche);
+    return () => window.removeEventListener("keydown", touche);
+  }, [actif, voixEnCours, pleinEcran, arreterVoix]);
+
   // Avancement de l'envoi des pages à l'imprimante (Windows ; sur Mac, macOS montre le sien).
   useEffect(() => {
     const arret = listen<AvancementImpression>(AVANCEMENT_IMPRESSION, (evenement) => setImpression(evenement.payload)).catch(() => () => {});
@@ -637,6 +674,11 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   useEffect(() => {
     if (!demande || demande.numero === demandeSuivie.current || demande.chemin !== chemin || !formats) return;
     demandeSuivie.current = demande.numero;
+    if (demande.sorte === "voix") {
+      // « Lire à voix haute », cherché sur l'accueil : le panneau de la voix s'ouvre.
+      lectureVoix.ouvrirPanneau(true);
+      return;
+    }
     if (demande.sorte === "formulaire") {
       // « Créer un formulaire » : le PDF s'ouvre en mode « Formulaire ».
       setAnnoter(false);
@@ -1465,6 +1507,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
               <IconPrinter size={18} stroke={1.8} />
             </ActionIcon>
           </Tooltip>
+          <CommandesVoix controle={lectureVoix} courante={courante} nombrePages={formats?.length ?? 0} desactive={!formats} />
           <Tooltip label={t.pleinEcran.ouvrir}>
             <ActionIcon className="bouton-verre" variant="subtle" color="gray" size={36} radius="md" onClick={() => setPleinEcran(true)} disabled={!formats} aria-label={t.pleinEcran.ouvrir} data-plein-ecran>
               <IconMaximize size={18} stroke={1.8} />
@@ -1951,6 +1994,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                       racine={defilement.current}
                       requete={resultats && resultats.length > 0 ? recherche : ""}
                       rangActuel={occurrenceActuelle?.page === index ? occurrenceActuelle.rang : -1}
+                      motLu={lectureVoix.lecture?.page === index ? lectureVoix.lecture.mot : null}
                       liens={annoter || capturer || preparer ? undefined : navigation?.liens[index]}
                       onLien={(lien) => suivreLien(lien.destination, lien.adresse)}
                       piecesJointes={annoter || capturer || preparer ? undefined : navigation?.piecesJointes.filter((piece) => piece.page === index && piece.zone)}
@@ -2049,6 +2093,8 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
               ))}
             </Stack>
           )}
+          {/* Lire à voix haute : la lecture en cours, en bas de la zone, quel que soit le défilement. */}
+          {formats && <BarreLecture controle={lectureVoix} nombrePages={formats.length} />}
         </Box>
 
         {/* En mode « Formulaire », les champs à créer et leurs réglages ; en annotation, la liste des
@@ -2190,6 +2236,8 @@ interface PropsPage {
   requete: string;
   /** Rang, dans cette page, de l'occurrence sur laquelle on est (−1 : aucune). */
   rangActuel: number;
+  /** Lire à voix haute : le rang du mot que la voix prononce sur cette page (null : aucun). */
+  motLu?: number | null;
   refPage: (element: HTMLDivElement | null) => void;
   /** Couche de l'éditeur (annotations), posée au-dessus du texte ; reçoit les mots de la page. */
   couche?: (mots: Mot[] | null) => ReactNode;
@@ -2218,7 +2266,7 @@ interface PropsPage {
  * de l'écran. Les mots, invisibles, se sélectionnent et se copient ; ceux que la recherche trouve sont
  * surlignés.
  */
-function PageLecteur({ chemin, index, format, echelle, rotation, version, racine, requete, rangActuel, refPage, couche, liens, onLien, piecesJointes, onPieceJointe, formulaire, coucheSignatures, coucheChamps, coucheCapture, onMenuImage, imageMontree }: PropsPage) {
+function PageLecteur({ chemin, index, format, echelle, rotation, version, racine, requete, rangActuel, motLu, refPage, couche, liens, onLien, piecesJointes, onPieceJointe, formulaire, coucheSignatures, coucheChamps, coucheCapture, onMenuImage, imageMontree }: PropsPage) {
   const boite = useRef<HTMLDivElement | null>(null);
   const [proche, setProche] = useState(false);
   /** L'image affichée, et la version du PDF qu'elle montre. */
@@ -2324,6 +2372,7 @@ function PageLecteur({ chemin, index, format, echelle, rotation, version, racine
           surlignes.map((couverts, rang) =>
             couverts.map((i) => <div key={`${rang}-${i}`} className="surlignage" data-actuel={rang === rangActuel || undefined} style={placeDe(mots![i], echelle)} />),
           )}
+        {proche && mots && motLu != null && mots[motLu] && <div className="surlignage-voix" data-mot-lu style={placeDe(mots[motLu], echelle)} />}
         {proche && mots && mots.length > 0 && (
           <div className="couche-texte">
             {mots.map((mot, i) => {

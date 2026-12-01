@@ -126,4 +126,18 @@ describe("recherche d'une tâche", () => {
   it("ne trouve rien pour un mot inconnu", () => {
     expect(trouver("xyzzy")).toEqual([]);
   });
+
+  it("mène aussi à ce que fait le lecteur : lire à voix haute", () => {
+    // Comme sur l'accueil : les outils, puis les entrées du lecteur.
+    const { voix } = textes.accueil.dansLeLecteur;
+    const elements = [...OUTILS.map((cle) => ({ cle: cle as string, texte: texte(cle) })), { cle: "voix", texte: `${voix.titre} · ${voix.description} · ${voix.motsCles}` }];
+    const avecLeLecteur = (recherche: string) => chercher(recherche, elements, (e) => e.texte)?.map((e) => e.cle);
+    expect(avecLeLecteur("lire à voix haute")).toEqual(["voix"]);
+    expect(avecLeLecteur("écouter un pdf")).toEqual(["voix"]);
+    expect(avecLeLecteur("synthèse vocale")).toEqual(["voix"]);
+    expect(avecLeLecteur("lecture audio")).toEqual(["voix"]);
+    // Les tâches restent trouvées comme avant.
+    expect(avecLeLecteur("signer")).toEqual(["signature", "certificat"]);
+    expect(avecLeLecteur("reconnaître le texte")).toEqual(trouver("reconnaître le texte"));
+  });
 });

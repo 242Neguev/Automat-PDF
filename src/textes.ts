@@ -94,6 +94,14 @@ export const textes = {
     choisir: "Choisir des fichiers…",
     filtre: "Fichiers pris en charge",
     bandeau: "Glissez vos fichiers n'importe où dans cette fenêtre",
+    /** Ce que fait le lecteur sans être un outil : la recherche y mène aussi (1.2.0). */
+    dansLeLecteur: {
+      voix: {
+        titre: "Lire à voix haute",
+        description: "Écouter un PDF, lu par la voix de l'ordinateur, dans le lecteur",
+        motsCles: "lire voix haute écouter entendre audio parler oral lecture vocale synthèse vocale narrateur malvoyant dyslexie accessibilité",
+      },
+    },
   },
   lecteur: {
     titre: "Lecteur de PDF",
@@ -175,6 +183,24 @@ export const textes = {
       feuilles: (n: number) => `${n} feuille${n > 1 ? "s" : ""} de papier`,
       annuler: "Annuler",
       imprimer: "Imprimer",
+    },
+    /** Lire à voix haute (1.2.0). */
+    voix: {
+      titre: "Lire à voix haute",
+      enCours: (page: number, pages: number) => `Lecture à voix haute : page ${page} sur ${pages}`,
+      voix: "Voix",
+      vitesse: "Vitesse",
+      vitesses: { lente: "Lente", normale: "Normale", rapide: "Rapide" },
+      lirePage: "Lire la page",
+      lireFin: "Jusqu'à la fin",
+      pause: "Mettre en pause",
+      reprendre: "Reprendre la lecture",
+      arreter: "Arrêter la lecture (Échap)",
+      aide: `La voix est celle de ${CET_ORDINATEUR} : le texte n'est envoyé nulle part. La lecture part de la page affichée ; le mot lu est surligné.`,
+      aucuneVoix: MAC
+        ? "Aucune voix n'est installée sur ce Mac. Ajoutez-en une dans Réglages Système › Accessibilité › Contenu énoncé."
+        : "Aucune voix n'est installée sur ce PC. Ajoutez-en une dans les Paramètres de Windows, sous Heure et langue › Voix.",
+      sansTexte: (page: number) => `La page ${page} n'a pas de texte à lire. Si c'est un scan, reconnaissez d'abord son texte (bouton « Reconnaître le texte »).`,
     },
     montrer: "Afficher dans son dossier",
     outils: "Que faire de ce PDF ?",

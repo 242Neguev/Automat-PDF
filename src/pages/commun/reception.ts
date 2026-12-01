@@ -83,7 +83,11 @@ export const LECTURE_DEMANDEE = "automat-pdf:lecture-demandee";
  * chercher, et l'occurrence à montrer, sa page à partir de 0 et son rang dans la page, comme le
  * lecteur les compte) ; ou un PDF à ouvrir en mode « Formulaire » (Créer un formulaire).
  */
-export type DemandeLecture = { sorte: "passage"; chemin: string; recherche: string; page: number; rang: number } | { sorte: "formulaire"; chemin: string };
+export type DemandeLecture =
+  | { sorte: "passage"; chemin: string; recherche: string; page: number; rang: number }
+  | { sorte: "formulaire"; chemin: string }
+  /** Lire à voix haute (1.2.0, depuis la recherche de l'accueil) : le panneau de la voix s'ouvre. */
+  | { sorte: "voix"; chemin: string };
 
 /** Fait ouvrir un PDF dans le lecteur, la recherche faite, à l'occurrence donnée. */
 export function demanderLecture(demande: DemandeLecture) {
