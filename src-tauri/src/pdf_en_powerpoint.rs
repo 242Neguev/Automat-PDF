@@ -23,15 +23,25 @@ use crate::{fichiers, memoire, volume};
 
 /// Résolution des fonds de diapositive : nets en plein écran.
 const DPI_FOND: u32 = 150;
-/// Place de la ligne de base dans la hauteur d'une ligne.
-const BASE_DANS_LA_LIGNE: f64 = 0.8;
+/// Place de la ligne de base dans une ligne de hauteur exacte : aux trois quarts de la ligne, quelle
+/// que soit la police. Mesuré le 1er décembre 2026 dans PowerPoint pour Mac (Arial, Calibri, Aptos,
+/// Times New Roman ; 18 et 36 points ; lignes de 1 à 2 fois la taille), à un demi-point près ;
+/// PowerPoint arrondit aussi la hauteur des lignes au point.
+const BASE_DANS_LA_LIGNE: f64 = 0.75;
+/// Écart, en tailles de police, entre les fins des lignes d'un paragraphe justifié : elles
+/// finissent toutes au même endroit.
+const ECART_JUSTIFIE: f64 = 0.05;
 /// Hauteur d'une ligne seule, en tailles de police.
 const INTERLIGNE_SIMPLE: f64 = 1.2;
 /// Largeur d'une espace, en tailles de police (Arial : 0,28 ; Calibri : 0,23).
 const ESPACE: f64 = 0.25;
-/// Place laissée au bout des lignes d'une zone, en tailles de police : une police à peine plus
-/// large ne renvoie pas le dernier mot à la ligne.
-const MARGE_FIN: f64 = 0.2;
+/// Place laissée au bout des lignes d'une zone, en tailles de police et en part de sa largeur :
+/// une police à peine plus large ne renvoie pas le dernier mot à la ligne. Dans PowerPoint, une
+/// ligne finit à un demi-point de sa fin dans le PDF (mesuré le 1er décembre 2026).
+const MARGE_FIN: (f64, f64) = (0.1, 0.004);
+/// La même, pour un paragraphe justifié : PowerPoint en élargit les lignes jusqu'au bord de la
+/// zone ; plus large que la colonne, un mot de plus y tiendrait.
+const MARGE_FIN_JUSTIFIE: (f64, f64) = (0.02, 0.003);
 /// Écart, en tailles de police, à partir duquel le blanc qui suit une puce est une tabulation.
 const ECART_PUCE: f64 = 0.8;
 /// Part d'une image qu'une forme dessinée par-dessus doit couvrir pour compter.
@@ -479,6 +489,23 @@ fn cadrer(mut zone: ZoneTexte, cadrage: &Cadrage) -> ZoneTexte {
             style.taille *= echelle;
         }
     }
+    arrondir_l_interligne(zone)
+}
+
+/// La hauteur des lignes arrondie au point, comme PowerPoint la dessine. Les lignes suivent alors
+/// cet écart : la zone se décale pour que l'écart qui reste se partage entre le haut et le bas du
+/// paragraphe (sa ligne du milieu tombe juste).
+fn arrondir_l_interligne(mut zone: ZoneTexte) -> ZoneTexte {
+    let exacte = zone.interligne;
+    if exacte <= 0.0 {
+        return zone;
+    }
+    let lignes = (zone.hauteur / exacte).round().max(1.0);
+    let arrondie = exacte.round().max(1.0);
+    let ecart = arrondie - exacte;
+    zone.haut -= BASE_DANS_LA_LIGNE * ecart + ecart * (lignes - 1.0) / 2.0;
+    zone.interligne = arrondie;
+    zone.hauteur = lignes * arrondie;
     zone
 }
 
@@ -638,7 +665,7 @@ fn plus_grande_taille(lignes: &[&Piece]) -> f64 {
 
 /// Place laissée au bout des lignes d'une zone.
 fn marge_fin(taille: f64, largeur: f64) -> f64 {
-    MARGE_FIN * taille + 0.005 * largeur
+    MARGE_FIN.0 * taille + MARGE_FIN.1 * largeur
 }
 
 /// L'alignement commun des lignes d'un paragraphe : bords gauches (la première ligne peut être en
@@ -799,11 +826,15 @@ fn zone_de(bloc: &[Piece], sens: u8, largeur_page: f64) -> ZoneTexte {
         && nombre >= 3
         && bloc[..nombre - 1]
             .iter()
-            .all(|ligne| droite - ligne.fin <= 0.6 * taille)
+            .all(|ligne| droite - ligne.fin <= ECART_JUSTIFIE * taille)
     {
         alignement = Alignement::Justifie;
     }
-    let marge = marge_fin(taille, droite - gauche);
+    let marge = if alignement == Alignement::Justifie {
+        MARGE_FIN_JUSTIFIE.0 * taille + MARGE_FIN_JUSTIFIE.1 * (droite - gauche)
+    } else {
+        marge_fin(taille, droite - gauche)
+    };
     let largeur = droite - gauche + marge;
     let gauche_zone = match alignement {
         Alignement::Centre => gauche - marge / 2.0,
@@ -956,18 +987,53 @@ mod tests {
         assert_eq!(zone.alignement, Alignement::Gauche);
         assert_eq!(zone.interligne, 24.0);
         assert!((zone.gauche - 60.0).abs() < 1e-9, "{}", zone.gauche);
-        // Ligne de base à 80 % de la hauteur de la ligne : 200 - 0,8 × 24.
-        assert!((zone.haut - 180.8).abs() < 1e-9, "{}", zone.haut);
+        // Ligne de base aux trois quarts de la ligne : 200 - 0,75 × 24.
+        assert!((zone.haut - 182.0).abs() < 1e-9, "{}", zone.haut);
         assert_eq!(zone.hauteur, 48.0);
-        // La ligne la plus longue (180), plus une marge de 0,2 taille et 0,5 %.
+        // La ligne la plus longue (180), plus une marge de 0,1 taille et 0,4 %.
         assert!(
-            (zone.largeur - (180.0 + 4.0 + 0.9)).abs() < 1e-9,
+            (zone.largeur - (180.0 + 2.0 + 0.72)).abs() < 1e-9,
             "{}",
             zone.largeur
         );
         // Blanc sur la diapositive comme sur la page : le fond est gardé.
         assert!(
             matches!(&zone.elements[0], Element::Texte(_, style) if style.couleur == [255, 255, 255])
+        );
+    }
+
+    #[test]
+    fn arrondit_la_hauteur_des_lignes_au_point_comme_powerpoint() {
+        let zone = ZoneTexte {
+            haut: 100.0,
+            hauteur: 6.0 * 25.5,
+            interligne: 25.5,
+            ..ZoneTexte::default()
+        };
+        let arrondie = arrondir_l_interligne(zone);
+        assert_eq!((arrondie.interligne, arrondie.hauteur), (26.0, 156.0));
+        // Lignes de base attendues à 100 + 0,75 × 25,5 + k × 25,5 ; dessinées à haut + 0,75 × 26
+        // + k × 26 : la troisième et la quatrième encadrent l'écart nul.
+        let ecarts: Vec<f64> = (0..6)
+            .map(|k| {
+                let k = f64::from(k);
+                arrondie.haut + 0.75 * 26.0 + k * 26.0 - (100.0 + 0.75 * 25.5 + k * 25.5)
+            })
+            .collect();
+        assert!(
+            (ecarts[0] + 1.25).abs() < 1e-9 && (ecarts[5] - 1.25).abs() < 1e-9,
+            "{ecarts:?}"
+        );
+        // Une hauteur entière ne change rien.
+        let entiere = arrondir_l_interligne(ZoneTexte {
+            haut: 10.0,
+            hauteur: 48.0,
+            interligne: 24.0,
+            ..ZoneTexte::default()
+        });
+        assert_eq!(
+            (entiere.haut, entiere.interligne, entiere.hauteur),
+            (10.0, 24.0, 48.0)
         );
     }
 
@@ -1011,14 +1077,14 @@ mod tests {
         let zones = zones(&caracteres);
         let zone = &zones[0];
         assert_eq!(zone.quarts, 3);
-        // Zone de 44,2 × 24 dans son repère ; son centre, de (-477,9 ; 22,8) dans le repère du
-        // texte, va en (22,8 ; 477,9) sur la page : la zone couvre x de 10,8 à 34,8.
+        // Zone de 42,16 × 24 dans son repère ; son centre, de (-478,92 ; 24) dans le repère du
+        // texte, va en (24 ; 478,92) sur la page : la zone couvre x de 12 à 36.
         let (cx, cy) = (
             zone.gauche + zone.largeur / 2.0,
             zone.haut + zone.hauteur / 2.0,
         );
         assert!(
-            (cx - 22.8).abs() < 1e-6 && (cy - 477.9).abs() < 1e-6,
+            (cx - 24.0).abs() < 1e-6 && (cy - 478.92).abs() < 1e-6,
             "{cx} {cy}"
         );
     }
