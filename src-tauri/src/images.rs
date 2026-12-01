@@ -157,6 +157,21 @@ fn preparer(source: &ImageSource) -> Result<ImagePdf, Erreur> {
     image_decodee(source.octets, &source.nom)
 }
 
+/// Une image à poser telle quelle dans un PDF : un JPEG droit est repris tel quel (compact), les
+/// autres images sont décodées et redressées.
+pub(crate) fn image_pour_pdf(octets: &[u8], nom: &str) -> Result<ImagePdf, Erreur> {
+    let source = ImageSource {
+        nom: nom.to_string(),
+        octets,
+        rotation: 0,
+        ppp: None,
+    };
+    match preparer(&source)? {
+        image if image.rotation == 0 => Ok(image),
+        _ => image_decodee(octets, nom),
+    }
+}
+
 /// Image décodée et redressée, prête à être incorporée : pixels compressés sans perte, masque de
 /// transparence s'il y en a un (signature, cachet sur fond transparent).
 pub(crate) fn image_decodee(octets: &[u8], nom: &str) -> Result<ImagePdf, Erreur> {

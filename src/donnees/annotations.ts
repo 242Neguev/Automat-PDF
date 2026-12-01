@@ -161,6 +161,11 @@ export type Annotation =
   | { id: string; sorte: "reponse"; page: number; cible: string; texte: string; auteur: string; date: string }
   /** Statut donné à un commentaire du PDF (1.2.0). */
   | { id: string; sorte: "statut"; page: number; cible: string; etat: EtatRevue; auteur: string; date: string }
+  /**
+   * Une image que la page dessine (1.3.0), par son rang dans le PDF d'origine : son nouvel état
+   * (supprimée, dans un autre cadre, remplacée par un fichier ; tout à null : revenue à l'origine).
+   */
+  | { id: string; sorte: "imagePdf"; page: number; rang: number; supprimee: boolean; zone: Zone | null; remplacement: string | null }
   /** Champ du formulaire (`nom` : son nom complet) rempli (0.7.0). */
   | { id: string; sorte: "champ"; page: number; nom: string; valeur: ValeurChamp }
   /** Signature ou initiales dessinées (0.7.0), posées dans la zone. */
@@ -173,7 +178,7 @@ export type ChampNeuf = Annotation & { sorte: "nouveauChamp" };
 export const estChampNeuf = (annotation: Annotation): annotation is ChampNeuf => annotation.sorte === "nouveauChamp";
 
 /** Une retouche du PDF lui-même : une étape de l'historique, que le cœur applique à sa copie en mémoire. */
-type SorteRetouche = "suppression" | "retouche" | "champ" | "reponse" | "statut";
+type SorteRetouche = "suppression" | "retouche" | "champ" | "reponse" | "statut" | "imagePdf";
 
 /**
  * Les retouches du PDF lui-même (ses commentaires supprimés ou changés, ses champs remplis, les
@@ -184,7 +189,8 @@ export const estRetouche = (annotation: Annotation): annotation is Annotation & 
   annotation.sorte === "retouche" ||
   annotation.sorte === "champ" ||
   annotation.sorte === "reponse" ||
-  annotation.sorte === "statut";
+  annotation.sorte === "statut" ||
+  annotation.sorte === "imagePdf";
 
 /** Ce que le cœur reçoit : les annotations sans leur identifiant (ni l'ancien texte d'une
  * correction), en laissant de côté les vides. Une correction vide efface le mot. */
@@ -495,6 +501,8 @@ export function zoneDe(annotation: Annotation): Zone {
     case "reponse":
     case "statut":
       return { x: 0, y: 0, largeur: 0, hauteur: 0 };
+    case "imagePdf":
+      return annotation.zone ?? { x: 0, y: 0, largeur: 0, hauteur: 0 };
     case "texte":
       return { x: annotation.x, y: annotation.y, largeur: annotation.taille * 8, hauteur: annotation.taille * INTERLIGNE };
   }
@@ -540,11 +548,14 @@ export function retouchesDe(annotations: Annotation[], initiales: Record<string,
   const textes = new Map<string, string>();
   const reponses: RetouchesPdf["reponses"] = [];
   const statuts = new Map<string, { etat: EtatRevue; auteur: string; date: string }>();
+  const images = new Map<string, RetouchesPdf["images"][number]>();
   for (const annotation of annotations) {
     if (annotation.sorte === "suppression") supprimes.add(annotation.cible);
     else if (annotation.sorte === "retouche") textes.set(annotation.cible, annotation.texte);
     else if (annotation.sorte === "reponse") reponses.push({ cible: annotation.cible, texte: annotation.texte, auteur: annotation.auteur, date: annotation.date });
     else if (annotation.sorte === "statut") statuts.set(annotation.cible, { etat: annotation.etat, auteur: annotation.auteur, date: annotation.date });
+    else if (annotation.sorte === "imagePdf")
+      images.set(`${annotation.page}:${annotation.rang}`, { page: annotation.page, rang: annotation.rang, supprimee: annotation.supprimee, zone: annotation.zone, remplacement: annotation.remplacement });
   }
   return {
     supprimes: [...supprimes].sort(),
@@ -557,12 +568,21 @@ export function retouchesDe(annotations: Annotation[], initiales: Record<string,
       .filter(([cible, statut]) => !supprimes.has(cible) && statut.etat !== (statutsInitiaux[cible] ?? "None"))
       .sort(parCle)
       .map(([cible, statut]) => ({ cible, ...statut })),
+    // Le dernier état de chaque image ; revenue à l'origine, elle n'a rien à retoucher.
+    images: [...images.values()]
+      .filter((image) => image.supprimee || image.zone !== null || image.remplacement !== null)
+      .sort((a, b) => a.page - b.page || a.rang - b.rang),
   };
 }
 
 /** Rien à retoucher dans le PDF. */
 export const retouchesVides = (retouches: RetouchesPdf) =>
-  retouches.supprimes.length === 0 && retouches.textes.length === 0 && retouches.champs.length === 0 && retouches.reponses.length === 0 && retouches.statuts.length === 0;
+  retouches.supprimes.length === 0 &&
+  retouches.textes.length === 0 &&
+  retouches.champs.length === 0 &&
+  retouches.reponses.length === 0 &&
+  retouches.statuts.length === 0 &&
+  retouches.images.length === 0;
 
 /**
  * Nombre de changements en cours d'un document : les annotations posées, plus chaque commentaire
@@ -575,6 +595,7 @@ export function nombreDeModifications(annotations: Annotation[]): number {
     if (annotation.sorte === "champ") cibles.add(`champ:${annotation.nom}`);
     else if (annotation.sorte === "suppression" || annotation.sorte === "retouche") cibles.add(`commentaire:${annotation.cible}`);
     else if (annotation.sorte === "statut") cibles.add(`statut:${annotation.cible}`);
+    else if (annotation.sorte === "imagePdf") cibles.add(`image:${annotation.page}:${annotation.rang}`);
     else posees += 1;
   }
   return posees + cibles.size;

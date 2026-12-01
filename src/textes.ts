@@ -539,6 +539,10 @@ export const textes = {
           titre: "Corriger",
           aide: "Cliquez sur un mot, ou glissez sur plusieurs mots d'une ligne, tapez le nouveau texte, puis Entrée : l'ancien est retiré du fichier et le nouveau écrit à sa place, à la même taille, dans la police du document quand elle a toutes ses lettres, sinon dans une police proche. Un montant garde son bord droit.",
         },
+        imagesPdf: {
+          titre: "Images du PDF",
+          aide: "Cliquez sur une image du PDF : glissez-la pour la déplacer, tirez un coin pour la redimensionner sans la déformer ; Remplacer… ou Supprimer.",
+        },
         correcteur: {
           titre: "Correcteur blanc",
           aide: "Tracez un cadre sur ce qui doit disparaître : texte, trait, tache ou partie d'une image. Tout ce qui est dessous est retiré du fichier, puis recouvert de blanc.",
@@ -565,6 +569,18 @@ export const textes = {
       note: "Votre note…",
       texte: "Votre texte",
       images: "Images",
+      /** Images du PDF (1.3.0). */
+      imagesPdf: {
+        aide: (largeur: number, hauteur: number) => `Image de ${largeur} × ${hauteur} pixels : glissez-la pour la déplacer`,
+        supprimee: "Image supprimée : cliquez pour la rétablir",
+        redimensionner: "Redimensionner, sans déformer",
+        remplacer: "Remplacer…",
+        supprimer: "Supprimer",
+        restaurer: "Rétablir l'image",
+        retablir: "Image d'origine",
+        retablirAide: "Remettre l'image telle qu'elle était dans le PDF : sa place, sa taille, son contenu.",
+        aucune: "Les pages de ce PDF ne dessinent elles-mêmes aucune image. Celle d'un en-tête répété (un groupe que plusieurs pages réutilisent) ne se modifie pas ici : pour la cacher, le correcteur blanc.",
+      },
       redimensionner: "Faire glisser pour changer la taille",
     },
     commentaires: {

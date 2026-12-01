@@ -16,6 +16,7 @@ import {
   IconLine,
   IconMessageCircle,
   IconPhoto,
+  IconPhotoEdit,
   IconPointer,
   IconRectangle,
   IconRubberStamp,
@@ -78,7 +79,9 @@ export type OutilAnnotation =
   | "signature"
   | "corriger"
   | "correcteur"
-  | "gomme";
+  | "gomme"
+  /** Images du PDF (1.3.0) : celles que la page dessine, déplacées, redimensionnées, remplacées, supprimées. */
+  | "imagesPdf";
 
 const ICONES: Record<OutilAnnotation, typeof IconPointer> = {
   selection: IconPointer,
@@ -95,8 +98,9 @@ const ICONES: Record<OutilAnnotation, typeof IconPointer> = {
   corriger: IconCursorText,
   correcteur: IconSquare,
   gomme: IconEraser,
+  imagesPdf: IconPhotoEdit,
 };
-const ORDRE: OutilAnnotation[] = ["selection", "surligner", "souligner", "barrer", "note", "texte", "forme", "dessin", "tampon", "image", "signature", "corriger", "correcteur", "gomme"];
+const ORDRE: OutilAnnotation[] = ["selection", "surligner", "souligner", "barrer", "note", "texte", "forme", "dessin", "tampon", "image", "signature", "corriger", "correcteur", "imagesPdf", "gomme"];
 
 const ICONES_FORMES: Record<Forme, typeof IconPointer> = { rectangle: IconRectangle, ellipse: IconCircle, ligne: IconLine, fleche: IconArrowNarrowRight };
 const FORMES: Forme[] = ["rectangle", "ellipse", "ligne", "fleche"];
@@ -121,6 +125,7 @@ const OUTIL_DE: Record<Annotation["sorte"], OutilAnnotation> = {
   champ: "texte",
   reponse: "note",
   statut: "note",
+  imagePdf: "imagesPdf",
   // Champ à créer : posé par le mode « Formulaire », jamais par un outil d'annotation.
   nouveauChamp: "selection",
 };
@@ -318,7 +323,7 @@ export function BarreAnnotations(props: PropsBarre) {
       <Text size="xs" c="dimmed" mt={4} px={10} data-aide-annotation>
         {t.outils[outil].aide}
       </Text>
-      {props.signe && (outil === "corriger" || outil === "correcteur") && (
+      {props.signe && (outil === "corriger" || outil === "correcteur" || outil === "imagesPdf") && (
         <Text size="xs" c="orange" px={10} data-aide-pdf-signe>
           {t.pdfSigne}
         </Text>
@@ -448,6 +453,7 @@ function decaler(annotation: Annotation, dx: number, dy: number): Annotation {
     case "champ":
     case "reponse":
     case "statut":
+    case "imagePdf":
       return annotation;
     default:
       return { ...annotation, x: annotation.x + dx, y: annotation.y + dy };
@@ -569,7 +575,8 @@ export function CoucheAnnotations(props: PropsCouche) {
   // La couche elle-même : tracer, poser une note, un texte ou un tampon ; en sélection, un clic
   // dans le vide retire la sélection.
   function pointeurBas(evenement: EvenementPointeur<HTMLDivElement>) {
-    if (!actif || evenement.button !== 0) return;
+    // Images du PDF : leur couche, au-dessus, reçoit les gestes.
+    if (!actif || evenement.button !== 0 || outil === "imagesPdf") return;
     const ici = point(evenement);
     if (brouillon) {
       valider(brouillon);
@@ -955,6 +962,7 @@ export function CoucheAnnotations(props: PropsCouche) {
       case "champ":
       case "reponse":
       case "statut":
+      case "imagePdf":
       case "nouveauChamp":
         return null;
     }

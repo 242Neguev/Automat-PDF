@@ -82,6 +82,7 @@ function resume(annotation: Annotation): { titre: string; detail: string | null 
     case "champ":
     case "reponse":
     case "statut":
+    case "imagePdf":
     case "nouveauChamp":
       return { titre: "", detail: null };
   }

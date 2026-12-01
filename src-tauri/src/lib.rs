@@ -25,6 +25,7 @@ mod formulaires;
 mod geometrie;
 mod icc;
 mod images;
+mod images_edition;
 mod images_pdf;
 mod imposition;
 mod impression;
@@ -251,6 +252,7 @@ pub fn run() {
             commandes::enregistrer_zone_pdf,
             commandes::copier_texte,
             commandes::places_images,
+            commandes::images_modifiables,
             commandes::enregistrer_image_pdf,
             commandes::copier_image_pdf,
             commandes::extraire_images,

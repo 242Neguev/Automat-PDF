@@ -1382,6 +1382,70 @@ textarea.champ-pdf__saisie {
 }
 
 /* Lecteur : l'image dont le menu du clic droit est ouvert. */
+/* Images du PDF (1.3.0) : un cadre autour de chaque image que la page dessine ; choisie, ses quatre
+   poignées de coin et sa barre (remplacer, supprimer, rétablir) ; supprimée, un cadre rouge pointillé. */
+.couche-images-pdf {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+.cadre-image-pdf {
+  position: absolute;
+  cursor: move;
+  outline: 1.5px dashed var(--mantine-color-eau-5);
+  outline-offset: 1px;
+  touch-action: none;
+}
+.cadre-image-pdf:hover {
+  background: rgba(30, 110, 114, 0.08);
+}
+.cadre-image-pdf[data-choisie] {
+  outline: 2px solid var(--mantine-color-eau-6);
+}
+.cadre-image-pdf[data-geste] {
+  background: rgba(30, 110, 114, 0.18);
+}
+.cadre-image-pdf[data-supprimee] {
+  cursor: pointer;
+  outline: 1.5px dashed rgba(220, 38, 38, 0.8);
+  background: repeating-linear-gradient(45deg, rgba(220, 38, 38, 0.05) 0 6px, transparent 6px 12px);
+}
+.poignee-image-pdf {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: white;
+  border: 2px solid var(--mantine-color-eau-6);
+  touch-action: none;
+}
+.poignee-image-pdf[data-coin="no"] {
+  left: -6px;
+  top: -6px;
+  cursor: nwse-resize;
+}
+.poignee-image-pdf[data-coin="ne"] {
+  right: -6px;
+  top: -6px;
+  cursor: nesw-resize;
+}
+.poignee-image-pdf[data-coin="so"] {
+  left: -6px;
+  bottom: -6px;
+  cursor: nesw-resize;
+}
+.poignee-image-pdf[data-coin="se"] {
+  right: -6px;
+  bottom: -6px;
+  cursor: nwse-resize;
+}
+.mantine-Paper-root.barre-image-pdf {
+  position: absolute;
+  z-index: 5;
+  background-color: var(--mantine-color-body);
+  white-space: nowrap;
+}
+
 .cadre-image {
   position: absolute;
   outline: 3px solid var(--mantine-color-eau-5);

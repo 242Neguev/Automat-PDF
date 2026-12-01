@@ -20,6 +20,7 @@ use crate::erreur::Erreur;
 use crate::fichiers::{self, FichierAEcrire, Nature};
 use crate::formulaires::{self, Formulaire};
 use crate::images::{self, ImageSource, OptionsImages};
+use crate::images_edition;
 use crate::images_pdf::{self, PlaceImage};
 use crate::imposition::{self, Disposition};
 use crate::impression::{self, Feuille, Imprimante, OptionsImpression, Reglages};
@@ -200,6 +201,20 @@ pub fn recadrer_pdf(
 /// Le cadre de ce qui est dessiné sur une page, pour en retirer les marges ; `None` : page blanche.
 pub fn bords_du_contenu(chemin: &str, page: usize) -> Result<Option<Zone>, Erreur> {
     capture::bords_du_contenu(memoire::pdf(chemin)?, &nom_de(chemin), page)
+}
+
+/// Les images que chaque page dessine elle-même, dans le PDF tel qu'il a été ouvert (avant les
+/// retouches du lecteur) : celles que l'on peut déplacer, remplacer ou supprimer (1.3.0).
+pub fn images_modifiables(
+    chemin: &str,
+) -> Result<Vec<Vec<images_edition::ImageModifiable>>, Erreur> {
+    let document = pdf::charger(&memoire::origine(chemin)?, &nom_de(chemin))?;
+    Ok(images_edition::images_modifiables(&document))
+}
+
+/// L'image d'un fichier qui en remplace une du PDF (Images du PDF, 1.3.0).
+fn image_de_remplacement(chemin: &str) -> Result<images::ImagePdf, Erreur> {
+    images::image_pour_pdf(&fichiers::lire(chemin, Nature::Image)?, &nom_de(chemin))
 }
 
 /// La place des images d'une page (lecteur : le clic droit sur une photo).
@@ -606,6 +621,7 @@ pub fn annoter_pdf(
     if let Some(retouches) = retouches {
         commentaires::retoucher(&mut document, retouches);
         formulaires::remplir(&mut document, &retouches.champs)?;
+        images_edition::appliquer(&mut document, &retouches.images, image_de_remplacement)?;
     }
     // Un champ de signature où l'on a signé à la main ne demande plus de signature.
     let signatures: Vec<(usize, [f64; 4])> = annotations
@@ -1145,6 +1161,7 @@ pub fn retoucher_lecture(chemin: &str, retouches: &Retouches) -> Result<(), Erre
         let mut document = pdf::charger(origine, &nom)?;
         commentaires::retoucher(&mut document, retouches);
         formulaires::remplir(&mut document, &retouches.champs)?;
+        images_edition::appliquer(&mut document, &retouches.images, image_de_remplacement)?;
         pdf::ecrire(document).map(Some)
     })
 }

@@ -114,6 +114,9 @@ pub struct Retouches {
     /// Statuts donnés dans le lecteur (1.2.0) : un par commentaire au plus.
     #[serde(default)]
     pub statuts: Vec<NouveauStatut>,
+    /// Images de la page déplacées, agrandies, remplacées ou supprimées (1.3.0), une par image.
+    #[serde(default)]
+    pub images: Vec<crate::images_edition::RetoucheImage>,
 }
 
 /// Une réponse à un commentaire du PDF.
@@ -147,6 +150,7 @@ impl Retouches {
             && self.champs.is_empty()
             && self.reponses.is_empty()
             && self.statuts.is_empty()
+            && self.images.is_empty()
     }
 }
 

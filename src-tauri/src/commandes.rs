@@ -153,6 +153,14 @@ pub async fn bords_du_contenu(chemin: String, page: usize) -> Result<Option<Zone
     en_arriere_plan(move || operations::bords_du_contenu(&chemin, page)).await
 }
 
+/// Les images que chaque page dessine elle-même, dans le PDF tel qu'il a été ouvert (1.3.0).
+#[tauri::command]
+pub async fn images_modifiables(
+    chemin: String,
+) -> Result<Vec<Vec<crate::images_edition::ImageModifiable>>, Erreur> {
+    en_arriere_plan(move || operations::images_modifiables(&chemin)).await
+}
+
 /// La place des images d'une page (lecteur : le clic droit sur une photo).
 #[tauri::command]
 pub async fn places_images(chemin: String, page: usize) -> Result<Vec<PlaceImage>, Erreur> {

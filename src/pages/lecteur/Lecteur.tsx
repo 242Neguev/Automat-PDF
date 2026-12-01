@@ -67,6 +67,8 @@ import {
   type ChampFormulaire,
   type CommentairePdf,
   type EtatRevue,
+  imagesModifiables,
+  type ImageModifiable,
   type FormulairePdf,
   pagesPdf,
   tailleFichier,
@@ -111,6 +113,7 @@ import {
 } from "../../donnees/annotations";
 import { enFractions, texteDansZone, type ZonePoints } from "../../donnees/capture";
 import { datePdf, type ReponseIci } from "../../donnees/fils";
+import { cleImage, etatsImages, ORIGINE, type EtatImage } from "../../donnees/imagesPdf";
 import { aCote, dossierDe, memeFichier, nomDe } from "../../donnees/chemins";
 import { basculer, choixPourLeCoeur, nombreDeCalques, visibilitesDOrigine, type Visibilites } from "../../donnees/calques";
 import { nomDeFichierSur } from "../../donnees/piecesJointes";
@@ -144,6 +147,7 @@ import FenetreImpression from "./Impression";
 import { PropositionLecteurParDefaut } from "./LecteurParDefaut";
 import PleinEcran from "./PleinEcran";
 import { BarreLecture, CommandesVoix, useLectureVoix } from "./LectureVoix";
+import { CoucheImagesPdf } from "./ImagesPdf";
 import { MAC } from "../../systeme";
 import { imagesDe, motsDe, oublierTextes, textesDe } from "./textes";
 import { useReconnaissance } from "../commun/reconnaissance";
@@ -249,6 +253,9 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
    */
   const [existants, setExistants] = useState<CommentairePdf[] | null>(null);
   const [choisiPdf, setChoisiPdf] = useState<string | null>(null);
+  /** Images du PDF (1.3.0) : celles que chaque page dessine, dans le PDF d'origine (null : pas encore lues). */
+  const [imagesPdf, setImagesPdf] = useState<ImageModifiable[][] | null>(null);
+  const [imageChoisie, setImageChoisie] = useState<{ page: number; rang: number } | null>(null);
   const [repere, setRepere] = useState<{ page: number; zone: Zone } | null>(null);
   const [versionImages, setVersionImages] = useState(0);
   /** Les retouches envoyées au cœur pour chaque document (pour ne pas les refaire pour rien). */
@@ -401,6 +408,8 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
     setRecherche("");
     setResultats(null);
     setSelection(null);
+    setImagesPdf(null);
+    setImageChoisie(null);
     setEnregistre((avant) => (avant && chemin && memeFichier(avant, chemin) ? avant : null));
     if (!chemin) return;
     let actuelDoc = true;
@@ -816,6 +825,41 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
     ajouterAnnotation({ id: nouvelId(), sorte: "statut", page: commentaire.page, cible: commentaire.id, etat, auteur, date: datePdf(new Date()) });
   }
   const modifierReponse = (reponse: ReponseIci, texte: string) => modifierAnnotation({ ...reponse, texte });
+
+  // Images du PDF (1.3.0) : lues (dans le PDF d'origine) quand l'outil s'ouvre ; chaque geste ajoute à
+  // l'historique le nouvel état de l'image, que le cœur rejoue sur sa copie en mémoire.
+  const outilImages = annoter && outil === "imagesPdf";
+  const etatsImagesPdf = useMemo(() => etatsImages(annotations), [annotations]);
+  useEffect(() => {
+    if (!outilImages || !chemin || imagesPdf) return;
+    let actuel = true;
+    imagesModifiables(chemin).then((lues) => {
+      if (!actuel) return;
+      setImagesPdf(lues);
+      if (lues.every((page) => page.length === 0)) notifications.show({ color: "gray", message: t.annotation.imagesPdf.aucune, autoClose: 8000 });
+    }, signalerErreur);
+    return () => {
+      actuel = false;
+    };
+    // signalerErreur ne change pas d'un rendu à l'autre.
+  }, [outilImages, chemin, imagesPdf]);
+  useEffect(() => {
+    if (!outilImages) setImageChoisie(null);
+  }, [outilImages]);
+  /** Les états des images d'une page, par rang. */
+  const etatsDeLaPage = (page: number): Map<number, EtatImage> =>
+    new Map((imagesPdf?.[page] ?? []).flatMap((image) => {
+      const etat = etatsImagesPdf.get(cleImage(page, image.rang));
+      return etat ? [[image.rang, etat] as const] : [];
+    }));
+  function changerImage(page: number, rang: number, changement: Partial<EtatImage>) {
+    const avant = etatsImagesPdf.get(cleImage(page, rang)) ?? ORIGINE;
+    ajouterAnnotation({ id: nouvelId(), sorte: "imagePdf", page, rang, ...avant, ...changement });
+  }
+  async function remplacerImage(page: number, rang: number) {
+    const choisi = await open({ multiple: false, directory: false, filters: [{ name: t.annotation.images, extensions: Object.keys(TYPES_IMAGES) }] });
+    if (typeof choisi === "string") changerImage(page, rang, { supprimee: false, remplacement: choisi });
+  }
   /**
    * La signature choisie dans la fenêtre : posée dans le champ de signature d'où l'on vient, à sa
    * taille ; sinon, l'outil Signature la pose là où l'on clique.
@@ -1096,7 +1140,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       // Un PDF signé numériquement est enregistré à la suite de sa version signée (sauf aplati) ;
       // seuls corriger un mot et le correcteur blanc changent ses pages.
       const signe = !avecAplatir && (signatures ?? []).some((s) => s.integrite === "intacte");
-      const pagesChangees = annotations.some((a) => a.sorte === "correction" || a.sorte === "blanc");
+      const pagesChangees = annotations.some((a) => a.sorte === "correction" || a.sorte === "blanc" || a.sorte === "imagePdf");
       setSignaturesGardees(signe ? (pagesChangees ? "pagesChangees" : "gardees") : null);
       // Un PDF certifié : le cœur relit le PDF enregistré, et dit si la certification permet ce qui a été fait.
       if (signe && !pagesChangees && (signatures ?? []).some((s) => s.sorte === "certification")) {
@@ -2074,6 +2118,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                       couche={
                         annoter || annotations.some((a) => a.page === index)
                           ? (mots) => (
+                              <>
                               <CoucheAnnotations
                                 page={index}
                                 echelle={echelle}
@@ -2097,6 +2142,21 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                                 signature={outil === "signature" ? signatureChoisie : null}
                                 fichier={chemin}
                               />
+                              {outilImages && imagesPdf?.[index] && (
+                                <CoucheImagesPdf
+                                  echelle={echelle}
+                                  rotation={rotation}
+                                  images={imagesPdf[index]}
+                                  etats={etatsDeLaPage(index)}
+                                  choisie={imageChoisie?.page === index ? imageChoisie.rang : null}
+                                  onChoisir={(rang) => setImageChoisie(rang === null ? null : { page: index, rang })}
+                                  onPlacer={(rang, zone) => changerImage(index, rang, { zone })}
+                                  onRemplacer={(rang) => void remplacerImage(index, rang)}
+                                  onSupprimer={(rang) => changerImage(index, rang, { supprimee: true })}
+                                  onRetablir={(rang, restaurer) => changerImage(index, rang, restaurer ? { supprimee: false } : ORIGINE)}
+                                />
+                              )}
+                            </>
                             )
                           : undefined
                       }

@@ -547,7 +547,22 @@ export interface RetouchesPdf {
   reponses: { cible: string; texte: string; auteur: string; date: string }[];
   /** Statuts donnés à des commentaires du PDF (1.2.0), un par commentaire. */
   statuts: { cible: string; etat: EtatRevue; auteur: string; date: string }[];
+  /** Images de la page déplacées, remplacées ou supprimées (1.3.0) : le dernier état de chacune. */
+  images: { page: number; rang: number; supprimee: boolean; zone: Zone | null; remplacement: string | null }[];
 }
+
+/** Une image que la page dessine elle-même (1.3.0) : son rang, sa place sur la page affichée, sa définition. */
+export interface ImageModifiable {
+  rang: number;
+  x: number;
+  y: number;
+  largeur: number;
+  hauteur: number;
+  pixels: [number, number];
+}
+
+/** Les images que chaque page dessine elle-même, dans le PDF tel qu'il a été ouvert (une liste par page). */
+export const imagesModifiables = (chemin: string) => invoke<ImageModifiable[][]>("images_modifiables", { chemin });
 
 export const retoucherLecture = (chemin: string, retouches: RetouchesPdf) => invoke<void>("retoucher_lecture", { chemin, retouches });
 
