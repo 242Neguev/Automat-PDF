@@ -3,10 +3,13 @@
 //! désignée par son rang dans l'ordre où la page les dessine, dans le PDF d'origine : les
 //! modifications sont toujours rejouées depuis lui, comme les autres retouches du lecteur.
 //!
-//! Une image se déplace, s'agrandit ou se réduit dans un nouveau cadre (tournée ou retournée, elle
-//! le reste), se remplace par une autre (centrée dans son cadre, droite à l'écran et sans être
-//! déformée), ou se supprime. Son dessin est entouré d'un « q … cm … Q » qui ne change rien
-//! d'autre sur la page ; une image supprimée n'est plus dessinée.
+//! Une image se déplace, s'agrandit ou se réduit dans un nouveau cadre (tournée ou retournée dans le
+//! PDF, elle le reste), se remplace par une autre (centrée dans son cadre, droite à l'écran et sans
+//! être déformée), ou se supprime. Elle se recadre, pivote d'un quart de tour ou se retourne (1.3.0,
+//! étape 2) : la partie gardée, retournée puis tournée, est centrée sans être déformée dans son
+//! cadre. Son dessin est entouré d'un « q … cm … Q » qui ne change rien d'autre sur la page (un
+//! tracé de découpe en plus, pour une image recadrée : les bords coupés sont cachés, pas effacés) ;
+//! une image supprimée n'est plus dessinée.
 
 use std::collections::BTreeMap;
 
@@ -42,7 +45,7 @@ pub struct ImageModifiable {
 }
 
 /// Ce que le lecteur a fait d'une image : son état, rejoué sur le PDF d'origine.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetoucheImage {
     /// La page, à partir de 0.
@@ -56,6 +59,16 @@ pub struct RetoucheImage {
     /// Le fichier de l'image qui la remplace.
     #[serde(default)]
     pub remplacement: Option<String>,
+    /// Pivotée de quarts de tour dans le sens des aiguilles d'une montre, à l'écran : 0, 90, 180 ou 270.
+    #[serde(default)]
+    pub rotation: i64,
+    /// Retournée de gauche à droite (avant d'être pivotée).
+    #[serde(default)]
+    pub miroir: bool,
+    /// La partie gardée, en fractions de l'image entière, depuis son coin haut gauche, avant
+    /// qu'elle soit retournée ou pivotée.
+    #[serde(default)]
+    pub recadrage: Option<Zone>,
 }
 
 /// Une image dessinée par la page : l'opération qui la dessine, et la matrice courante alors.
@@ -205,38 +218,94 @@ fn rectangle_vue(zone: &Zone, hauteur: f64) -> [f64; 4] {
     ]
 }
 
-/// La matrice qui envoie le rectangle `de` sur le rectangle `vers` (même repère).
-fn de_rectangle_a_rectangle(de: [f64; 4], vers: [f64; 4]) -> Option<Matrice> {
-    let (l, h) = (de[2] - de[0], de[3] - de[1]);
-    if l.abs() < 1e-9 || h.abs() < 1e-9 {
-        return None;
+/// Un quart de tour (ou plusieurs) dans le sens des aiguilles d'une montre, axe vertical vers le haut.
+fn quart_de_tour(degres: i64) -> Matrice {
+    match degres.rem_euclid(360) / 90 {
+        1 => Matrice([0.0, -1.0, 1.0, 0.0, 0.0, 0.0]),
+        2 => Matrice([-1.0, 0.0, 0.0, -1.0, 0.0, 0.0]),
+        3 => Matrice([0.0, 1.0, -1.0, 0.0, 0.0, 0.0]),
+        _ => Matrice::IDENTITE,
     }
-    Some(
-        Matrice::translation(-de[0], -de[1])
-            .puis(Matrice::echelle(
-                (vers[2] - vers[0]) / l,
-                (vers[3] - vers[1]) / h,
-            ))
-            .puis(Matrice::translation(vers[0], vers[1])),
-    )
 }
 
-/// La matrice du carré unité vers la place d'une image de `pixels`, centrée sans être déformée
-/// dans le rectangle `cadre` de la page affichée (axe vertical vers le haut), puis vers la page.
-fn ajustee(pixels: (f64, f64), cadre: [f64; 4], vers_page: Matrice) -> Matrice {
-    let (l, h) = (cadre[2] - cadre[0], cadre[3] - cadre[1]);
-    let proportion = pixels.0 / pixels.1.max(1.0);
-    let (dl, dh) = if l / h.max(1e-9) > proportion {
-        (h * proportion, h)
-    } else {
-        (l, l / proportion.max(1e-9))
-    };
-    Matrice::echelle(dl, dh)
-        .puis(Matrice::translation(
-            cadre[0] + (l - dl) / 2.0,
-            cadre[1] + (h - dh) / 2.0,
+/// Où dessiner une image retouchée, sur la page affichée (axe vertical vers le haut).
+struct Placement {
+    /// Du carré unité de l'image à la page affichée.
+    matrice: Matrice,
+    /// Le rectangle de la partie gardée, quand l'image est recadrée : on découpe le dessin à ses bords.
+    decoupe: Option<[f64; 4]>,
+}
+
+/// L'image que `source` dessine (du carré unité à la page affichée), recadrée, retournée puis
+/// pivotée comme le dit la retouche, et centrée sans être déformée dans le rectangle `cadre` de la
+/// page affichée (axe vertical vers le haut). `None` pour une image ou un cadre de taille nulle.
+fn placer(source: Matrice, retouche: &RetoucheImage, cadre: [f64; 4]) -> Option<Placement> {
+    // L'image entière, ramenée au carré unité (axe vertical vers le haut).
+    let entiere = boite(source, &CARRE_UNITE);
+    let (l, h) = (entiere[2] - entiere[0], entiere[3] - entiere[1]);
+    if l < 1e-9 || h < 1e-9 {
+        return None;
+    }
+    let normaliser =
+        Matrice::translation(-entiere[0], -entiere[1]).puis(Matrice::echelle(1.0 / l, 1.0 / h));
+    // Retournée puis pivotée autour de son centre : le carré unité reste le carré unité.
+    let tourner = Matrice::translation(-0.5, -0.5)
+        .puis(Matrice::echelle(
+            if retouche.miroir { -1.0 } else { 1.0 },
+            1.0,
         ))
-        .puis(vers_page)
+        .puis(quart_de_tour(retouche.rotation))
+        .puis(Matrice::translation(0.5, 0.5));
+    // La partie gardée (fractions depuis le haut), dans le carré unité, axe vers le haut ; vide ou
+    // illisible, l'image entière.
+    let gardee = retouche
+        .recadrage
+        .as_ref()
+        .map(|r| {
+            [
+                r.x.clamp(0.0, 1.0),
+                (1.0 - r.y - r.hauteur).clamp(0.0, 1.0),
+                (r.x + r.largeur).clamp(0.0, 1.0),
+                (1.0 - r.y).clamp(0.0, 1.0),
+            ]
+        })
+        .filter(|g| g[2] - g[0] > 1e-6 && g[3] - g[1] > 1e-6)
+        .unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    let recadree =
+        gardee[0] > 1e-6 || gardee[1] > 1e-6 || gardee[2] < 1.0 - 1e-6 || gardee[3] < 1.0 - 1e-6;
+    let coins = [
+        (gardee[0], gardee[1]),
+        (gardee[2], gardee[1]),
+        (gardee[0], gardee[3]),
+        (gardee[2], gardee[3]),
+    ];
+    let vue = boite(tourner, &coins);
+    let (gl, gh) = (vue[2] - vue[0], vue[3] - vue[1]);
+    // Sa taille une fois pivotée, puis centrée dans le cadre sans être déformée.
+    let (pl, ph) = if retouche.rotation.rem_euclid(180) == 0 {
+        (gl * l, gh * h)
+    } else {
+        (gl * h, gh * l)
+    };
+    let (cl, ch) = (cadre[2] - cadre[0], cadre[3] - cadre[1]);
+    let echelle = (cl / pl.max(1e-9)).min(ch / ph.max(1e-9));
+    if !(echelle.is_finite() && echelle > 1e-9) {
+        return None;
+    }
+    let (fl, fh) = (pl * echelle, ph * echelle);
+    let place = [
+        cadre[0] + (cl - fl) / 2.0,
+        cadre[1] + (ch - fh) / 2.0,
+        cadre[0] + (cl + fl) / 2.0,
+        cadre[1] + (ch + fh) / 2.0,
+    ];
+    let ajuster = Matrice::translation(-vue[0], -vue[1])
+        .puis(Matrice::echelle(fl / gl, fh / gh))
+        .puis(Matrice::translation(place[0], place[1]));
+    Some(Placement {
+        matrice: source.puis(normaliser).puis(tourner).puis(ajuster),
+        decoupe: recadree.then_some(place),
+    })
 }
 
 fn operation_cm(matrice: Matrice) -> Operation {
@@ -304,47 +373,56 @@ pub fn appliquer(
             let Some(inverse) = inverse(dessin.ctm) else {
                 continue;
             };
-            let origine = cadre_vue(dessin.ctm, &cadre);
-            let voulu = retouche
-                .zone
-                .as_ref()
-                .map_or(origine, |zone| rectangle_vue(zone, hauteur));
-            let (matrice, dessiner) = match &retouche.remplacement {
+            let voulu = retouche.zone.as_ref().map_or_else(
+                || cadre_vue(dessin.ctm, &cadre),
+                |zone| rectangle_vue(zone, hauteur),
+            );
+            // L'image, du carré unité à la page affichée : celle d'origine où le PDF la dessine (une
+            // image tournée ou retournée le reste) ; celle qui la remplace, droite.
+            let (source, dessiner) = match &retouche.remplacement {
                 Some(chemin) => {
                     let image = lire(chemin)?;
                     let pixels = (f64::from(image.largeur), f64::from(image.hauteur));
                     let (objet, _) = marques::ajouter_image(document, image);
                     let nom = nom_libre(&objets);
                     objets.set(nom.clone(), objet);
-                    let voulue = ajustee(pixels, voulu, cadre.depuis_vue());
                     (
-                        voulue.puis(inverse),
+                        Matrice::echelle(pixels.0.max(1.0), pixels.1.max(1.0)),
                         Operation::new("Do", vec![Object::Name(nom)]),
                     )
                 }
-                None => {
-                    // Le cadre d'origine envoyé sur le nouveau, dans le repère de la page : une
-                    // image tournée ou retournée le reste.
-                    let vers_vue = cadre.vers_vue();
-                    let Some(deplacement) = de_rectangle_a_rectangle(origine, voulu) else {
-                        continue;
-                    };
-                    let dans_la_page = vers_vue.puis(deplacement).puis(cadre.depuis_vue());
-                    (
-                        dessin.ctm.puis(dans_la_page).puis(inverse),
-                        operations[dessin.operation].clone(),
-                    )
-                }
+                None => (
+                    dessin.ctm.puis(cadre.vers_vue()),
+                    operations[dessin.operation].clone(),
+                ),
             };
-            remplacements.insert(
-                dessin.operation,
-                vec![
-                    Operation::new("q", Vec::new()),
-                    operation_cm(matrice),
-                    dessiner,
-                    Operation::new("Q", Vec::new()),
-                ],
-            );
+            let Some(placement) = placer(source, retouche, voulu) else {
+                continue;
+            };
+            // Du repère de la page affichée à celui où l'image est dessinée (sa matrice d'origine).
+            let vers_dessin = cadre.depuis_vue().puis(inverse);
+            let mut suite = vec![Operation::new("q", Vec::new())];
+            if let Some([gauche, bas, droite, haut]) = placement.decoupe {
+                for (rang, (x, y)) in [(gauche, bas), (droite, bas), (droite, haut), (gauche, haut)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let (x, y) = vers_dessin.point(x, y);
+                    suite.push(Operation::new(
+                        if rang == 0 { "m" } else { "l" },
+                        vec![Object::Real(x as f32), Object::Real(y as f32)],
+                    ));
+                }
+                for operateur in ["h", "W", "n"] {
+                    suite.push(Operation::new(operateur, Vec::new()));
+                }
+            }
+            suite.extend([
+                operation_cm(placement.matrice.puis(vers_dessin)),
+                dessiner,
+                Operation::new("Q", Vec::new()),
+            ]);
+            remplacements.insert(dessin.operation, suite);
         }
         if !modifiee {
             continue;
@@ -446,6 +524,222 @@ mod tests {
             .collect()
     }
 
+    fn zone(x: f64, y: f64, largeur: f64, hauteur: f64) -> Option<Zone> {
+        Some(Zone {
+            x,
+            y,
+            largeur,
+            hauteur,
+        })
+    }
+
+    /// Les découpes de la première page : le rectangle de chaque tracé suivi de « W », sur la page
+    /// affichée (x, y depuis le haut, largeur, hauteur), arrondi.
+    fn decoupes(document: &Document) -> Vec<[i64; 4]> {
+        let (_, operations, cadre) = lire_page(document, 0).unwrap();
+        let (_, hauteur) = cadre.taille_vue();
+        let (mut pile, mut ctm, mut points, mut liste) =
+            (Vec::new(), Matrice::IDENTITE, Vec::new(), Vec::new());
+        for operation in &operations {
+            let o = &operation.operands;
+            match operation.operator.as_str() {
+                "q" => pile.push(ctm),
+                "Q" => ctm = pile.pop().unwrap_or(ctm),
+                "cm" => ctm = Matrice::de_nombres(o).unwrap().puis(ctm),
+                "m" | "l" => points.push((
+                    f64::from(o[0].as_float().unwrap()),
+                    f64::from(o[1].as_float().unwrap()),
+                )),
+                "W" => {
+                    let [g, b, d, h] = boite(ctm.puis(cadre.vers_vue()), &points);
+                    liste.push([g, hauteur - h, d - g, h - b].map(|v| v.round() as i64));
+                }
+                "n" => points.clear(),
+                _ => {}
+            }
+        }
+        liste
+    }
+
+    /// Où la matrice qui dessine la première image de la page envoie des coins de son carré unité
+    /// (sur la page, arrondi).
+    fn coins(document: &Document, points: &[(f64, f64)]) -> Vec<(i64, i64)> {
+        let (id, operations, _) = lire_page(document, 0).unwrap();
+        let ctm = dessins(&images_de_la_page(document, id), &operations)[0].ctm;
+        points
+            .iter()
+            .map(|&(x, y)| {
+                let (x, y) = ctm.point(x, y);
+                (x.round() as i64, y.round() as i64)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn recadre_une_image_et_decoupe_son_dessin_aux_bords_gardes() {
+        let mut document = document(CONTENU, 0);
+        // Sa moitié droite gardée (100 × 100 points), posée en (100, 200).
+        appliquer(
+            &mut document,
+            &[RetoucheImage {
+                rang: 0,
+                zone: zone(100.0, 200.0, 100.0, 100.0),
+                recadrage: zone(0.5, 0.0, 0.5, 1.0),
+                ..Default::default()
+            }],
+            |_| unreachable!(),
+        )
+        .unwrap();
+        // L'image entière est dessinée à gauche de la partie gardée ; la découpe ne laisse voir
+        // que celle-ci. Les autres images n'ont pas de découpe.
+        assert_eq!(cadres(&document)[0], (0, [0, 200, 200, 100]));
+        assert_eq!(decoupes(&document), vec![[100, 200, 100, 100]]);
+
+        // Le haut et le bas coupés d'un quart, sur l'image entière laissée en place : la partie
+        // gardée, 200 × 50, au milieu de son cadre d'origine.
+        let mut document = self::document(CONTENU, 0);
+        appliquer(
+            &mut document,
+            &[RetoucheImage {
+                rang: 0,
+                zone: zone(72.0, 125.0, 200.0, 50.0),
+                recadrage: zone(0.0, 0.25, 1.0, 0.5),
+                ..Default::default()
+            }],
+            |_| unreachable!(),
+        )
+        .unwrap();
+        assert_eq!(cadres(&document)[0], (0, [72, 100, 200, 100]));
+        assert_eq!(decoupes(&document), vec![[72, 125, 200, 50]]);
+
+        // Sur une page tournée d'un quart de tour, la moitié du haut (à l'écran) gardée sur place.
+        let mut document = self::document("q 200 0 0 100 72 642 cm /Im0 Do Q", 90);
+        assert_eq!(cadres(&document), vec![(0, [642, 72, 100, 200])]);
+        appliquer(
+            &mut document,
+            &[RetoucheImage {
+                rang: 0,
+                zone: zone(642.0, 72.0, 100.0, 100.0),
+                recadrage: zone(0.0, 0.0, 1.0, 0.5),
+                ..Default::default()
+            }],
+            |_| unreachable!(),
+        )
+        .unwrap();
+        assert_eq!(cadres(&document), vec![(0, [642, 72, 100, 200])]);
+        assert_eq!(decoupes(&document), vec![[642, 72, 100, 100]]);
+    }
+
+    #[test]
+    fn pivote_et_retourne_une_image() {
+        // Le coin haut gauche de l'image est (0, 1) dans son carré unité ; le bas gauche, (0, 0).
+        let haut_gauche_et_bas_gauche = [(0.0, 1.0), (0.0, 0.0)];
+        // D'origine : 200 × 100 points, de (72, 642) à (272, 742) sur la page.
+        assert_eq!(
+            coins(&document(CONTENU, 0), &haut_gauche_et_bas_gauche),
+            vec![(72, 742), (72, 642)]
+        );
+        let retouchee = |retouche: RetoucheImage| {
+            let mut document = document(CONTENU, 0);
+            appliquer(&mut document, &[retouche], |_| unreachable!()).unwrap();
+            document
+        };
+        // Un quart de tour à droite, dans un cadre de 100 × 200 : le haut gauche passe en haut à
+        // droite, le bas gauche en haut à gauche.
+        let pivotee = retouchee(RetoucheImage {
+            rang: 0,
+            zone: zone(100.0, 100.0, 100.0, 200.0),
+            rotation: 90,
+            ..Default::default()
+        });
+        assert_eq!(cadres(&pivotee)[0], (0, [100, 100, 100, 200]));
+        assert_eq!(
+            coins(&pivotee, &haut_gauche_et_bas_gauche),
+            vec![(200, 742), (100, 742)]
+        );
+        // Retournée de gauche à droite, à sa place : le haut gauche passe en haut à droite.
+        let retournee = retouchee(RetoucheImage {
+            rang: 0,
+            miroir: true,
+            ..Default::default()
+        });
+        assert_eq!(cadres(&retournee)[0], (0, [72, 100, 200, 100]));
+        assert_eq!(
+            coins(&retournee, &haut_gauche_et_bas_gauche),
+            vec![(272, 742), (272, 642)]
+        );
+        // Un demi-tour : le haut gauche passe en bas à droite.
+        let renversee = retouchee(RetoucheImage {
+            rang: 0,
+            rotation: 180,
+            ..Default::default()
+        });
+        assert_eq!(
+            coins(&renversee, &haut_gauche_et_bas_gauche),
+            vec![(272, 642), (272, 742)]
+        );
+        // Un quart de tour à gauche après le miroir : le haut gauche passe en haut à gauche.
+        let les_deux = retouchee(RetoucheImage {
+            rang: 0,
+            zone: zone(100.0, 100.0, 100.0, 200.0),
+            rotation: 270,
+            miroir: true,
+            ..Default::default()
+        });
+        assert_eq!(
+            coins(&les_deux, &haut_gauche_et_bas_gauche),
+            vec![(100, 742), (200, 742)]
+        );
+    }
+
+    #[test]
+    fn recadre_puis_pivote_et_pivote_une_image_remplacee() {
+        // La moitié gauche gardée puis pivotée d'un quart de tour à droite : elle devient le haut
+        // de l'image pivotée, qui descend sous le cadre (caché par la découpe).
+        let mut document = document(CONTENU, 0);
+        appliquer(
+            &mut document,
+            &[RetoucheImage {
+                rang: 0,
+                zone: zone(300.0, 300.0, 100.0, 100.0),
+                recadrage: zone(0.0, 0.0, 0.5, 1.0),
+                rotation: 90,
+                ..Default::default()
+            }],
+            |_| unreachable!(),
+        )
+        .unwrap();
+        assert_eq!(cadres(&document)[0], (0, [300, 300, 100, 200]));
+        assert_eq!(decoupes(&document), vec![[300, 300, 100, 100]]);
+
+        // Une image de 30 × 10 pixels qui en remplace une autre, pivotée : 20 × 60 dans son cadre.
+        let png = {
+            let mut octets = Vec::new();
+            image::RgbImage::from_pixel(30, 10, image::Rgb([200, 30, 30]))
+                .write_to(
+                    &mut std::io::Cursor::new(&mut octets),
+                    image::ImageFormat::Png,
+                )
+                .unwrap();
+            octets
+        };
+        let mut document = self::document(CONTENU, 0);
+        appliquer(
+            &mut document,
+            &[RetoucheImage {
+                rang: 2,
+                zone: zone(100.0, 100.0, 20.0, 60.0),
+                remplacement: Some("logo.png".into()),
+                rotation: 90,
+                ..Default::default()
+            }],
+            |chemin| crate::images::image_decodee(&png, chemin),
+        )
+        .unwrap();
+        assert_eq!(cadres(&document)[2], (2, [100, 100, 20, 60]));
+        assert!(decoupes(&document).is_empty());
+    }
+
     #[test]
     fn liste_les_images_que_la_page_dessine_elle_meme() {
         let document = document(CONTENU, 0);
@@ -484,6 +778,7 @@ mod tests {
                     supprimee: false,
                     zone: zone(100.0, 200.0, 300.0, 150.0),
                     remplacement: None,
+                    ..Default::default()
                 },
                 RetoucheImage {
                     page: 0,
@@ -491,6 +786,7 @@ mod tests {
                     supprimee: true,
                     zone: None,
                     remplacement: None,
+                    ..Default::default()
                 },
             ],
             |_| unreachable!(),
@@ -528,6 +824,7 @@ mod tests {
                     hauteur: 200.0,
                 }),
                 remplacement: None,
+                ..Default::default()
             }],
             |_| unreachable!(),
         )
@@ -562,6 +859,7 @@ mod tests {
                     hauteur: 200.0,
                 }),
                 remplacement: None,
+                ..Default::default()
             }],
             |_| unreachable!(),
         )
@@ -590,6 +888,7 @@ mod tests {
                 supprimee: false,
                 zone: None,
                 remplacement: Some("logo.png".into()),
+                ..Default::default()
             }],
             |chemin| {
                 assert_eq!(chemin, "logo.png");
@@ -637,6 +936,7 @@ mod tests {
                 supprimee: true,
                 zone: None,
                 remplacement: None,
+                ..Default::default()
             }],
             |_| unreachable!(),
         )
@@ -710,6 +1010,7 @@ mod tests {
             supprimee: false,
             zone,
             remplacement: None,
+            ..Default::default()
         });
         let image = &images_modifiables(&deplacee)[0][0];
         assert_eq!(
@@ -722,6 +1023,7 @@ mod tests {
             supprimee: false,
             zone,
             remplacement: Some(logo),
+            ..Default::default()
         });
         let image = &images_modifiables(&remplacee)[0][0];
         assert_eq!(image.pixels, (40, 20));

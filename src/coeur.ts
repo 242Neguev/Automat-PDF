@@ -547,8 +547,26 @@ export interface RetouchesPdf {
   reponses: { cible: string; texte: string; auteur: string; date: string }[];
   /** Statuts donnés à des commentaires du PDF (1.2.0), un par commentaire. */
   statuts: { cible: string; etat: EtatRevue; auteur: string; date: string }[];
-  /** Images de la page déplacées, remplacées ou supprimées (1.3.0) : le dernier état de chacune. */
-  images: { page: number; rang: number; supprimee: boolean; zone: Zone | null; remplacement: string | null }[];
+  /** Images de la page déplacées, remplacées, supprimées, recadrées ou pivotées (1.3.0) : le dernier état de chacune. */
+  images: RetoucheImagePdf[];
+}
+
+/** Des quarts de tour dans le sens des aiguilles d'une montre. */
+export type Quart = 0 | 90 | 180 | 270;
+
+/** Une image que la page dessine, retouchée (1.3.0) : son dernier état. */
+export interface RetoucheImagePdf {
+  page: number;
+  rang: number;
+  supprimee: boolean;
+  /** Son cadre sur la page affichée (la partie gardée) ; sinon, celui d'origine. */
+  zone: Zone | null;
+  remplacement: string | null;
+  rotation: Quart;
+  /** Retournée de gauche à droite, avant d'être pivotée. */
+  miroir: boolean;
+  /** La partie gardée, en fractions de l'image entière (depuis son coin haut gauche, avant d'être retournée ou pivotée). */
+  recadrage: Zone | null;
 }
 
 /** Une image que la page dessine elle-même (1.3.0) : son rang, sa place sur la page affichée, sa définition. */

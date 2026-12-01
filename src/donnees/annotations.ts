@@ -1,7 +1,7 @@
 // Annotations du lecteur (éditeur de PDF, première étape) : surlignages, notes, texte et images,
 // en points de la page affichée depuis son coin en haut à gauche, comme les mots du cœur. Elles
 // restent dans l'interface (annuler et rétablir faciles) jusqu'à l'enregistrement d'un nouveau PDF.
-import type { EtatRevue, RetouchesPdf } from "../coeur";
+import type { EtatRevue, RetoucheImagePdf, RetouchesPdf } from "../coeur";
 
 export type Teinte = "jaune" | "vert" | "rose" | "bleu" | "noir" | "rouge" | "marine";
 export const TEINTES_SURLIGNEUR: Teinte[] = ["jaune", "vert", "rose", "bleu"];
@@ -163,9 +163,10 @@ export type Annotation =
   | { id: string; sorte: "statut"; page: number; cible: string; etat: EtatRevue; auteur: string; date: string }
   /**
    * Une image que la page dessine (1.3.0), par son rang dans le PDF d'origine : son nouvel état
-   * (supprimée, dans un autre cadre, remplacée par un fichier ; tout à null : revenue à l'origine).
+   * (supprimée, dans un autre cadre, remplacée par un fichier, recadrée, pivotée, retournée ; rien de
+   * tout cela : revenue à l'origine).
    */
-  | { id: string; sorte: "imagePdf"; page: number; rang: number; supprimee: boolean; zone: Zone | null; remplacement: string | null }
+  | ({ id: string; sorte: "imagePdf" } & RetoucheImagePdf)
   /** Champ du formulaire (`nom` : son nom complet) rempli (0.7.0). */
   | { id: string; sorte: "champ"; page: number; nom: string; valeur: ValeurChamp }
   /** Signature ou initiales dessinées (0.7.0), posées dans la zone. */
@@ -554,8 +555,11 @@ export function retouchesDe(annotations: Annotation[], initiales: Record<string,
     else if (annotation.sorte === "retouche") textes.set(annotation.cible, annotation.texte);
     else if (annotation.sorte === "reponse") reponses.push({ cible: annotation.cible, texte: annotation.texte, auteur: annotation.auteur, date: annotation.date });
     else if (annotation.sorte === "statut") statuts.set(annotation.cible, { etat: annotation.etat, auteur: annotation.auteur, date: annotation.date });
-    else if (annotation.sorte === "imagePdf")
-      images.set(`${annotation.page}:${annotation.rang}`, { page: annotation.page, rang: annotation.rang, supprimee: annotation.supprimee, zone: annotation.zone, remplacement: annotation.remplacement });
+    else if (annotation.sorte === "imagePdf") {
+      // Toujours dans le même ordre : deux historiques équivalents donnent les mêmes retouches.
+      const { page, rang, supprimee, zone, remplacement, rotation, miroir, recadrage } = annotation;
+      images.set(`${page}:${rang}`, { page, rang, supprimee, zone, remplacement, rotation, miroir, recadrage });
+    }
   }
   return {
     supprimes: [...supprimes].sort(),
@@ -570,7 +574,7 @@ export function retouchesDe(annotations: Annotation[], initiales: Record<string,
       .map(([cible, statut]) => ({ cible, ...statut })),
     // Le dernier état de chaque image ; revenue à l'origine, elle n'a rien à retoucher.
     images: [...images.values()]
-      .filter((image) => image.supprimee || image.zone !== null || image.remplacement !== null)
+      .filter((image) => image.supprimee || image.zone !== null || image.remplacement !== null || image.rotation !== 0 || image.miroir || image.recadrage !== null)
       .sort((a, b) => a.page - b.page || a.rang - b.rang),
   };
 }

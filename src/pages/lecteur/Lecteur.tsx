@@ -113,7 +113,7 @@ import {
 } from "../../donnees/annotations";
 import { enFractions, texteDansZone, type ZonePoints } from "../../donnees/capture";
 import { datePdf, type ReponseIci } from "../../donnees/fils";
-import { cleImage, etatsImages, ORIGINE, type EtatImage } from "../../donnees/imagesPdf";
+import { ajusteDans, cadreActuel, cleImage, etatsImages, etendue, ORIGINE, type EtatImage } from "../../donnees/imagesPdf";
 import { aCote, dossierDe, memeFichier, nomDe } from "../../donnees/chemins";
 import { basculer, choixPourLeCoeur, nombreDeCalques, visibilitesDOrigine, type Visibilites } from "../../donnees/calques";
 import { nomDeFichierSur } from "../../donnees/piecesJointes";
@@ -256,6 +256,8 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   /** Images du PDF (1.3.0) : celles que chaque page dessine, dans le PDF d'origine (null : pas encore lues). */
   const [imagesPdf, setImagesPdf] = useState<ImageModifiable[][] | null>(null);
   const [imageChoisie, setImageChoisie] = useState<{ page: number; rang: number } | null>(null);
+  /** L'image du PDF que l'on recadre (1.3.0) : le cœur la dessine entière, le temps de régler sa partie gardée. */
+  const [recadrageImage, setRecadrageImage] = useState<{ page: number; rang: number } | null>(null);
   const [repere, setRepere] = useState<{ page: number; zone: Zone } | null>(null);
   const [versionImages, setVersionImages] = useState(0);
   /** Les retouches envoyées au cœur pour chaque document (pour ne pas les refaire pour rien). */
@@ -410,6 +412,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
     setSelection(null);
     setImagesPdf(null);
     setImageChoisie(null);
+    setRecadrageImage(null);
     setEnregistre((avant) => (avant && chemin && memeFichier(avant, chemin) ? avant : null));
     if (!chemin) return;
     let actuelDoc = true;
@@ -846,6 +849,10 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   useEffect(() => {
     if (!outilImages) setImageChoisie(null);
   }, [outilImages]);
+  const cleChoisie = imageChoisie ? cleImage(imageChoisie.page, imageChoisie.rang) : null;
+  useEffect(() => {
+    setRecadrageImage(null);
+  }, [annotations, outilImages, chemin, cleChoisie]);
   /** Les états des images d'une page, par rang. */
   const etatsDeLaPage = (page: number): Map<number, EtatImage> =>
     new Map((imagesPdf?.[page] ?? []).flatMap((image) => {
@@ -858,7 +865,17 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   }
   async function remplacerImage(page: number, rang: number) {
     const choisi = await open({ multiple: false, directory: false, filters: [{ name: t.annotation.images, extensions: Object.keys(TYPES_IMAGES) }] });
-    if (typeof choisi === "string") changerImage(page, rang, { supprimee: false, remplacement: choisi });
+    if (typeof choisi !== "string") return;
+    try {
+      // Sa proportion, pour que son cadre soit celui où le cœur la dessine : centrée dans le cadre actuel.
+      const chargee = imagesChargees[choisi] ?? (await chargerImage(choisi));
+      setImagesChargees((avant) => ({ ...avant, [choisi]: chargee }));
+      const image = imagesPdf?.[page]?.find((i) => i.rang === rang);
+      const cadre = image ? cadreActuel(image, etatsImagesPdf.get(cleImage(page, rang))) : null;
+      changerImage(page, rang, { ...ORIGINE, remplacement: choisi, zone: cadre && ajusteDans(cadre, chargee.proportion) });
+    } catch (e) {
+      signalerErreur(e);
+    }
   }
   /**
    * La signature choisie dans la fenêtre : posée dans le champ de signature d'où l'on vient, à sa
@@ -1186,19 +1203,28 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   // Le statut de chaque commentaire du PDF, tel qu'il l'a reçu : y revenir n'est pas une retouche.
   const statutsInitiaux = useMemo(() => Object.fromEntries((existants ?? []).flatMap((c) => (c.statut ? [[c.id, c.statut.etat]] : []))), [existants]);
   const retouches = useMemo(() => retouchesDe(annotations, initiales, statutsInitiaux), [annotations, initiales, statutsInitiaux]);
+  // Pendant qu'on recadre une image, le cœur la dessine entière, sa partie gardée à sa place : de
+  // quoi voir ce qu'on coupe (rien de cela n'entre dans l'historique ni dans le PDF enregistré).
+  const retouchesAffichees = useMemo(() => {
+    const image = recadrageImage && imagesPdf?.[recadrageImage.page]?.find((i) => i.rang === recadrageImage.rang);
+    if (!recadrageImage || !image) return retouches;
+    const etat = etatsImagesPdf.get(cleImage(recadrageImage.page, recadrageImage.rang)) ?? ORIGINE;
+    const entiere: Annotation = { id: "recadrage", sorte: "imagePdf", page: recadrageImage.page, rang: recadrageImage.rang, ...etat, zone: etendue(cadreActuel(image, etat), etat), recadrage: null };
+    return retouchesDe([...annotations, entiere], initiales, statutsInitiaux);
+  }, [retouches, recadrageImage, imagesPdf, etatsImagesPdf, annotations, initiales, statutsInitiaux]);
   useEffect(() => {
     if (!chemin || !formats) return;
-    const cle = JSON.stringify(retouches);
-    const vide = retouchesVides(retouches);
+    const cle = JSON.stringify(retouchesAffichees);
+    const vide = retouchesVides(retouchesAffichees);
     const avant = retouchesEnvoyees.current[chemin];
     if (cle === avant || (avant === undefined && vide)) return;
     retouchesEnvoyees.current[chemin] = cle;
     const document = chemin;
-    retoucherLecture(document, retouches).then(() => {
+    retoucherLecture(document, retouchesAffichees).then(() => {
       relire(document);
       setVersionImages((version) => version + 1);
     }, signalerErreur);
-  }, [chemin, formats, retouches]);
+  }, [chemin, formats, retouchesAffichees]);
   // Le cadre qui montre un commentaire du PDF s'efface après deux clignotements.
   useEffect(() => {
     if (!repere) return;
@@ -2149,11 +2175,11 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                                   images={imagesPdf[index]}
                                   etats={etatsDeLaPage(index)}
                                   choisie={imageChoisie?.page === index ? imageChoisie.rang : null}
+                                  recadrage={recadrageImage !== null && recadrageImage.page === index && recadrageImage.rang === imageChoisie?.rang && imageChoisie.page === index}
                                   onChoisir={(rang) => setImageChoisie(rang === null ? null : { page: index, rang })}
-                                  onPlacer={(rang, zone) => changerImage(index, rang, { zone })}
+                                  onChanger={(rang, changement) => changerImage(index, rang, changement)}
                                   onRemplacer={(rang) => void remplacerImage(index, rang)}
-                                  onSupprimer={(rang) => changerImage(index, rang, { supprimee: true })}
-                                  onRetablir={(rang, restaurer) => changerImage(index, rang, restaurer ? { supprimee: false } : ORIGINE)}
+                                  onRecadrer={(rang) => setRecadrageImage(rang === null ? null : { page: index, rang })}
                                 />
                               )}
                             </>
