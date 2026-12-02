@@ -2281,7 +2281,7 @@ export const textes = {
       signets: {
         titre: "Signets d'un long document",
         aide: "Un document de plus de 20 pages a des signets pour s'y retrouver.",
-        corriger: "Ajoutez des signets : dans le lecteur, mode Annoter, onglet Signets, « Créer d'après les titres ».",
+        corriger: "Ajoutez des signets : dans le lecteur, mode Annoter, onglet Signets, bouton « D'après les titres ».",
       },
       contraste: {
         titre: "Contraste des couleurs",
