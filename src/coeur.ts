@@ -365,6 +365,8 @@ export interface Signet {
 
 /** Un lien d'une page, en points de la page affichée depuis son coin en haut à gauche. */
 export interface LienPdf {
+  /** Son repère dans le PDF (1.5.0), comme celui d'un commentaire : de quoi le modifier ou le supprimer. */
+  id: string;
   x: number;
   y: number;
   largeur: number;
@@ -578,6 +580,8 @@ export interface RetouchesPdf {
   images: RetoucheImagePdf[];
   /** Les signets du PDF, tels que le lecteur les a laissés (1.5.0) ; null : ceux du PDF. */
   signets: SignetEdite[] | null;
+  /** Les liens du PDF qui mènent ailleurs (1.5.0) : la nouvelle cible de chacun. */
+  liens: { cible: string; destination: DestinationPdf | null; adresse: string | null }[];
 }
 
 /** Un signet tel que le lecteur l'a laissé (1.5.0) ; `origine` : son rang parmi les signets du PDF d'origine. */

@@ -126,6 +126,7 @@ import { initialesDe, remplissable, signable } from "../../donnees/formulaire";
 import { boutonSuivant, deplacer, depuisPropositions, nouveauChamp, premiereErreur } from "../../donnees/champsNeufs";
 import { nonPermises, signaturesDeLaPage } from "../../donnees/signatures";
 import { memesSignets, modifiables, signetsDesTitres, type CibleSignet, type SignetModifiable } from "../../donnees/signets";
+import { liensAffiches, liensCrees, redirigerLienPdf, type CibleLien } from "../../donnees/liens";
 import { zoneDansCadre, type SignatureChoisie } from "../../donnees/signature";
 import { motsCouverts, occurrences, type Occurrence } from "../../donnees/recherche-texte";
 import { formaterTaille } from "../../donnees/tailles";
@@ -732,6 +733,15 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       setPanneau("signets");
       return;
     }
+    if (demande.sorte === "liens") {
+      // « Ajouter un lien », cherché sur l'accueil : le mode Annoter, l'outil Lien.
+      setCapturer(false);
+      setPreparer(false);
+      setAnnoter(true);
+      setOutil("lien");
+      setSelection(null);
+      return;
+    }
     if (demande.sorte === "formulaire") {
       // « Créer un formulaire » : le PDF s'ouvre en mode « Formulaire ».
       setAnnoter(false);
@@ -884,6 +894,14 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       return appliquer(h, memesSignets(liste, signetsLus) ? autres : [...autres, { id: nouvelId(), sorte: "signets", page: 0, signets: liste }]);
     });
   }
+  // Liens (1.5.0) : ceux du PDF tels que l'historique les laisse (supprimés, menant ailleurs), page
+  // par page ; un lien du PDF qui mène ailleurs est une étape de l'historique, une seule par lien.
+  const liensDuPdf = useMemo(() => navigation?.liens.map((liens) => liensAffiches(liens, annotations)) ?? null, [navigation, annotations]);
+  function redirigerLien(page: number, lien: LienPdf, cible: CibleLien) {
+    const origine = navigation?.liens[page]?.find((l) => l.id === lien.id);
+    if (origine) changerHistorique((h) => appliquer(h, redirigerLienPdf(h.present, origine, page, cible)));
+  }
+  const supprimerLien = (page: number, lien: LienPdf) => ajouterAnnotation({ id: nouvelId(), sorte: "suppression", page, cible: lien.id });
   /** L'endroit affiché : la page lue, et la hauteur en haut de l'écran (sans elle, l'affichage pivoté). */
   function endroitAffiche(): CibleSignet | null {
     const { page, fraction } = positionLue.current;
@@ -2211,7 +2229,7 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                       requete={resultats && resultats.length > 0 ? recherche : ""}
                       rangActuel={occurrenceActuelle?.page === index ? occurrenceActuelle.rang : -1}
                       motLu={lectureVoix.lecture?.page === index ? lectureVoix.lecture.mot : null}
-                      liens={annoter || capturer || preparer ? undefined : navigation?.liens[index]}
+                      liens={annoter || capturer || preparer ? undefined : [...(liensDuPdf?.[index] ?? []), ...liensCrees(annotations, index)]}
                       onLien={(lien) => suivreLien(lien.destination, lien.adresse)}
                       piecesJointes={annoter || capturer || preparer ? undefined : navigation?.piecesJointes.filter((piece) => piece.page === index && piece.zone)}
                       onPieceJointe={montrerPieceJointe}
@@ -2305,6 +2323,10 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
                                 repere={repere?.page === index ? repere.zone : null}
                                 signature={outil === "signature" ? signatureChoisie : null}
                                 fichier={chemin}
+                                liensPdf={liensDuPdf?.[index]}
+                                nombrePages={formats.length}
+                                onLienPdf={(lien, cible) => redirigerLien(index, lien, cible)}
+                                onSupprimerLienPdf={(lien) => supprimerLien(index, lien)}
                               />
                               {outilImages && imagesPdf?.[index] && (
                                 <CoucheImagesPdf

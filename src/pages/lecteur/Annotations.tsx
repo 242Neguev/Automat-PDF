@@ -14,6 +14,7 @@ import {
   IconEraser,
   IconHighlight,
   IconLine,
+  IconLink,
   IconMessageCircle,
   IconPhoto,
   IconPhotoEdit,
@@ -36,6 +37,7 @@ import {
   extraitSurligne,
   INTERLIGNE,
   lettresAbsentes,
+  motProche,
   motsDeLaLigne,
   nouvelId,
   policeCss,
@@ -58,10 +60,12 @@ import {
   type Zone,
 } from "../../donnees/annotations";
 import { versLaPage, type Rotation } from "../../donnees/affichage";
+import { cibleProposee, zoneDuMot, type CibleLien } from "../../donnees/liens";
 import { chemin, zoneSignature, type SignatureChoisie } from "../../donnees/signature";
-import type { ApercuCorrection } from "../../coeur";
+import type { ApercuCorrection, LienPdf } from "../../coeur";
 import { textes } from "../../textes";
 import { apercuDe, cleApercu } from "./textes";
+import { FenetreLien, libelleCible } from "./FenetreLien";
 
 const t = textes.lecteur.annotation;
 
@@ -81,7 +85,9 @@ export type OutilAnnotation =
   | "correcteur"
   | "gomme"
   /** Images du PDF (1.3.0) : celles que la page dessine, déplacées, redimensionnées, remplacées, supprimées. */
-  | "imagesPdf";
+  | "imagesPdf"
+  /** Liens (1.5.0) : vers une page, un site ou un e-mail ; ceux du PDF se modifient ou se suppriment. */
+  | "lien";
 
 const ICONES: Record<OutilAnnotation, typeof IconPointer> = {
   selection: IconPointer,
@@ -99,8 +105,9 @@ const ICONES: Record<OutilAnnotation, typeof IconPointer> = {
   correcteur: IconSquare,
   gomme: IconEraser,
   imagesPdf: IconPhotoEdit,
+  lien: IconLink,
 };
-const ORDRE: OutilAnnotation[] = ["selection", "surligner", "souligner", "barrer", "note", "texte", "forme", "dessin", "tampon", "image", "signature", "corriger", "correcteur", "imagesPdf", "gomme"];
+const ORDRE: OutilAnnotation[] = ["selection", "surligner", "souligner", "barrer", "note", "texte", "forme", "dessin", "tampon", "image", "signature", "corriger", "correcteur", "imagesPdf", "lien", "gomme"];
 
 const ICONES_FORMES: Record<Forme, typeof IconPointer> = { rectangle: IconRectangle, ellipse: IconCircle, ligne: IconLine, fleche: IconArrowNarrowRight };
 const FORMES: Forme[] = ["rectangle", "ellipse", "ligne", "fleche"];
@@ -130,6 +137,8 @@ const OUTIL_DE: Record<Annotation["sorte"], OutilAnnotation> = {
   nouveauChamp: "selection",
   // Signets (1.5.0) : modifiés dans le panneau des signets, jamais montrés comme une annotation.
   signets: "selection",
+  lien: "lien",
+  lienPdf: "lien",
 };
 
 /** L'icône d'une annotation (celle de son outil, ou de sa forme), pour la liste des commentaires. */
@@ -362,7 +371,17 @@ interface PropsCouche {
   signature?: SignatureChoisie | null;
   /** Le PDF affiché : l'aperçu d'une correction (police du document, nouveau texte) lui est demandé. */
   fichier?: string;
+  /** Les liens du PDF sur cette page, tels que l'historique les laisse (1.5.0) : l'outil Lien les modifie. */
+  liensPdf?: LienPdf[];
+  /** Le nombre de pages du document : un lien mène à l'une d'elles. */
+  nombrePages?: number;
+  /** Un lien du PDF mène ailleurs. */
+  onLienPdf?: (lien: LienPdf, cible: CibleLien) => void;
+  onSupprimerLienPdf?: (lien: LienPdf) => void;
 }
+
+/** La fenêtre d'un lien ouverte : pour un lien à créer (sa zone tracée), créé ici, ou du PDF. */
+type LienOuvert = { sorte: "nouveau"; zone: Zone; proposee: CibleLien | null } | { sorte: "cree"; annotation: Annotation & { sorte: "lien" } } | { sorte: "pdf"; lien: LienPdf };
 
 type Correction = Annotation & { sorte: "correction" };
 
@@ -420,6 +439,7 @@ type Geste =
   | { sorte: "gommer"; effacees: string[] }
   | { sorte: "corriger"; debut: Point; courant: Point }
   | { sorte: "correcteur"; debut: Point; courant: Point }
+  | { sorte: "lien"; debut: Point; courant: Point }
   | { sorte: "forme"; debut: Point; courant: Point }
   | { sorte: "dessin"; points: Point[] }
   | { sorte: "deplacer"; annotation: Annotation; debut: Point; courant: Point }
@@ -443,6 +463,7 @@ function decaler(annotation: Annotation, dx: number, dy: number): Annotation {
     case "tampon":
     case "signature":
     case "nouveauChamp":
+    case "lien":
       return { ...annotation, zone: { ...annotation.zone, x: annotation.zone.x + dx, y: annotation.zone.y + dy } };
     case "forme":
       return { ...annotation, debut: point(annotation.debut), fin: point(annotation.fin) };
@@ -457,6 +478,7 @@ function decaler(annotation: Annotation, dx: number, dy: number): Annotation {
     case "statut":
     case "imagePdf":
     case "signets":
+    case "lienPdf":
       return annotation;
     default:
       return { ...annotation, x: annotation.x + dx, y: annotation.y + dy };
@@ -510,6 +532,8 @@ export function CoucheAnnotations(props: PropsCouche) {
   const valide = useRef<Annotation | null>(null);
   /** Outil Corriger : les mots sous le pointeur, entourés avant le clic. */
   const [survol, setSurvol] = useState<number[]>([]);
+  /** La fenêtre d'un lien (1.5.0). */
+  const [lienOuvert, setLienOuvert] = useState<LienOuvert | null>(null);
   // La police du mot que l'on corrige : demandée une fois, à l'ouverture (son texte d'origine fait la
   // clé) ; ses lettres disent, pendant la frappe, si le nouveau texte gardera la police du document.
   const correctionEnCours = brouillon?.sorte === "correction" ? brouillon : null;
@@ -521,7 +545,8 @@ export function CoucheAnnotations(props: PropsCouche) {
       setGeste(null);
       setBrouillon(null);
     }
-  }, [actif]);
+    if (!actif || outil !== "lien") setLienOuvert(null);
+  }, [actif, outil]);
 
   const point = (evenement: { clientX: number; clientY: number }): Point => {
     // La boîte affichée de la couche (tournée), et sa taille droite : offsetWidth ignore la rotation.
@@ -585,6 +610,8 @@ export function CoucheAnnotations(props: PropsCouche) {
       valider(brouillon);
       return;
     }
+    // Un clic hors de la fenêtre d'un lien la ferme seulement.
+    if (lienOuvert) return;
     if (outil === "surligner" || outil === "souligner" || outil === "barrer") {
       const style: StyleTexte = outil === "souligner" ? "soulignage" : outil === "barrer" ? "barre" : "surlignage";
       capturer(evenement, { sorte: "surligner", style, debut: ici, courant: ici });
@@ -613,6 +640,8 @@ export function CoucheAnnotations(props: PropsCouche) {
     } else if (outil === "corriger" || outil === "correcteur") {
       capturer(evenement, { sorte: outil, debut: ici, courant: ici });
       setSurvol([]);
+    } else if (outil === "lien") {
+      capturer(evenement, { sorte: "lien", debut: ici, courant: ici });
     } else if (outil === "gomme") {
       capturer(evenement, { sorte: "gommer", effacees: touchees(evenement) });
     } else if (outil === "selection") {
@@ -665,6 +694,17 @@ export function CoucheAnnotations(props: PropsCouche) {
     if (geste.sorte === "correcteur") {
       const zone = zoneEntre(debut, courant);
       if (zone.largeur > 2 && zone.hauteur > 2) props.onAjouter({ id: nouvelId(), sorte: "blanc", page, zone });
+      setGeste(null);
+      return;
+    }
+    if (geste.sorte === "lien") {
+      // Une zone tracée ; un simple clic prend le mot cliqué.
+      const tracee = zoneEntre(debut, courant);
+      const rang = props.mots ? motProche(props.mots, debut, 2) : null;
+      const zone = tracee.largeur > 3 && tracee.hauteur > 3 ? tracee : rang !== null ? zoneDuMot(props.mots![rang]) : null;
+      // Le texte du lien (les mots dont le milieu est dans la zone) propose sa cible : une adresse.
+      const dedans = (props.mots ?? []).filter((mot) => zone && mot.x + mot.longueur / 2 >= zone.x && mot.x + mot.longueur / 2 <= zone.x + zone.largeur && mot.y + mot.taille / 2 >= zone.y && mot.y + mot.taille / 2 <= zone.y + zone.hauteur);
+      if (zone) setLienOuvert({ sorte: "nouveau", zone, proposee: dedans.length === 1 ? cibleProposee(dedans[0].texte) : null });
       setGeste(null);
       return;
     }
@@ -722,6 +762,8 @@ export function CoucheAnnotations(props: PropsCouche) {
   // Corriger : les mots que le geste prend ; correcteur : le cadre tracé.
   const motsVises = geste?.sorte === "corriger" ? motsDeLaLigne(props.mots ?? [], geste.debut, geste.courant) : actif && outil === "corriger" ? survol : [];
   const cadreBlanc = geste?.sorte === "correcteur" ? zoneEntre(geste.debut, geste.courant) : null;
+  const cadreLien = geste?.sorte === "lien" ? zoneEntre(geste.debut, geste.courant) : null;
+  const outilLien = actif && outil === "lien";
   /** Haut d'une ligne de texte affichée en hauteur de ligne 1 (ligne de base à 0,84 de la taille). */
   const hautDeLigne = (ligne: number, taille: number) => ligne - 0.84 * taille;
   const rvb = (c: [number, number, number]) => `rgb(${c.join(", ")})`;
@@ -958,6 +1000,33 @@ export function CoucheAnnotations(props: PropsCouche) {
           </div>
         );
       }
+      case "lien": {
+        // Invisible dans le PDF : montré dans l'éditeur seulement ; hors de l'éditeur, le lecteur le suit.
+        if (!actif) return null;
+        const libelle = libelleCible(annotation);
+        const ouvrir = () => setLienOuvert({ sorte: "cree", annotation: brute as Annotation & { sorte: "lien" } });
+        return (
+          <div
+            key={annotation.id}
+            data-annotation-id={annotation.id}
+            className="annotation-lien"
+            data-selectionnee={choisie}
+            data-lien-cree={libelle}
+            title={libelle}
+            onPointerDown={enSelection ? prise() : outilLien ? (evenement) => evenement.stopPropagation() : undefined}
+            onPointerMove={pointeurMouvement}
+            onPointerUp={pointeurHaut}
+            onClick={outilLien ? ouvrir : undefined}
+            onDoubleClick={() => enSelection && ouvrir()}
+            style={{ left: px(annotation.zone.x), top: px(annotation.zone.y), width: px(annotation.zone.largeur), height: px(annotation.zone.hauteur), pointerEvents: touchables || outilLien ? "auto" : "none" }}
+          >
+            <span className="annotation-lien__cible">
+              <IconLink size={11} stroke={2.2} />
+              {libelle}
+            </span>
+          </div>
+        );
+      }
       // Commentaire du PDF supprimé ou changé, champ rempli : le cœur redessine la page ; un champ
       // à créer se montre dans la couche des champs (Preparer.tsx).
       case "suppression":
@@ -967,9 +1036,39 @@ export function CoucheAnnotations(props: PropsCouche) {
       case "statut":
       case "imagePdf":
       case "signets":
+      case "lienPdf":
       case "nouveauChamp":
         return null;
     }
+  }
+
+  /** La fenêtre du lien ouvert, sous sa zone. */
+  function fenetreLien(ouvert: LienOuvert): ReactNode {
+    const zone = ouvert.sorte === "nouveau" ? ouvert.zone : ouvert.sorte === "cree" ? ouvert.annotation.zone : { x: ouvert.lien.x, y: ouvert.lien.y, largeur: ouvert.lien.largeur, hauteur: ouvert.lien.hauteur };
+    const nombrePages = props.nombrePages ?? page + 1;
+    const fermer = () => setLienOuvert(null);
+    function valider(cible: CibleLien) {
+      if (ouvert.sorte === "nouveau") {
+        const lien: Annotation = { id: nouvelId(), sorte: "lien", page, zone: ouvert.zone, ...cible };
+        props.onAjouter(lien);
+        onSelection(lien.id);
+      } else if (ouvert.sorte === "cree") props.onModifier({ ...ouvert.annotation, ...cible });
+      else props.onLienPdf?.(ouvert.lien, cible);
+    }
+    const supprimer = ouvert.sorte === "cree" ? () => props.onSupprimer(ouvert.annotation.id) : ouvert.sorte === "pdf" ? () => props.onSupprimerLienPdf?.(ouvert.lien) : undefined;
+    return (
+      <FenetreLien
+        key={ouvert.sorte === "nouveau" ? `nouveau-${zone.x}-${zone.y}` : ouvert.sorte === "cree" ? ouvert.annotation.id : ouvert.lien.id}
+        place={{ left: px(zone.x), top: px(zone.y), width: px(zone.largeur), height: px(zone.hauteur) }}
+        initiale={ouvert.sorte === "nouveau" ? null : ouvert.sorte === "cree" ? ouvert.annotation : ouvert.lien}
+        proposee={ouvert.sorte === "nouveau" ? ouvert.proposee : null}
+        pageProposee={Math.min(page + 2, nombrePages)}
+        nombrePages={nombrePages}
+        onValider={valider}
+        onSupprimer={supprimer}
+        onFermer={fermer}
+      />
+    );
   }
 
   // Ce qui se trace en ce moment : forme ou trait de dessin, en aperçu.
@@ -1007,6 +1106,27 @@ export function CoucheAnnotations(props: PropsCouche) {
         return <div key={`vise-${rang}`} className="mot-a-corriger" style={{ left: px(mot.x) - 2, top: px(mot.y) - 1, width: px(mot.longueur) + 4, height: px(mot.taille) + 2 }} />;
       })}
       {cadreBlanc && <div className="annotation-blanc" data-trace style={{ left: px(cadreBlanc.x), top: px(cadreBlanc.y), width: px(cadreBlanc.largeur), height: px(cadreBlanc.hauteur) }} />}
+      {outilLien &&
+        props.liensPdf?.map((lien) => {
+          const libelle = `${t.lien.dansLePdf} : ${libelleCible(lien)}`;
+          return (
+            <button
+              key={lien.id}
+              type="button"
+              className="lien-pdf-modifiable"
+              data-lien-pdf={libelleCible(lien)}
+              data-ouvert={(lienOuvert?.sorte === "pdf" && lienOuvert.lien.id === lien.id) || undefined}
+              title={libelle}
+              aria-label={libelle}
+              onPointerDown={(evenement) => evenement.stopPropagation()}
+              onClick={() => setLienOuvert({ sorte: "pdf", lien })}
+              style={{ left: px(lien.x), top: px(lien.y), width: px(lien.largeur), height: px(lien.hauteur) }}
+            />
+          );
+        })}
+      {cadreLien && <div className="annotation-lien" data-trace style={{ left: px(cadreLien.x), top: px(cadreLien.y), width: px(cadreLien.largeur), height: px(cadreLien.hauteur) }} />}
+      {lienOuvert?.sorte === "nouveau" && <div className="annotation-lien" data-trace style={{ left: px(lienOuvert.zone.x), top: px(lienOuvert.zone.y), width: px(lienOuvert.zone.largeur), height: px(lienOuvert.zone.hauteur) }} />}
+      {lienOuvert && fenetreLien(lienOuvert)}
       {brouillon?.sorte === "correction" && (() => {
         const largeur = Math.max(px(brouillon.zone.largeur) + 48, 120);
         const indice = indiceCorrection(policeEnCours, brouillon.texte);

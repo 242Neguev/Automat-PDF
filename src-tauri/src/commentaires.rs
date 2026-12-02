@@ -120,6 +120,9 @@ pub struct Retouches {
     /// Les signets du PDF, tels que le lecteur les a laissés (1.5.0) ; aucun : ceux du PDF.
     #[serde(default)]
     pub signets: Option<Vec<crate::signets::SignetEdite>>,
+    /// Les liens du PDF qui mènent ailleurs (1.5.0) : un par lien au plus.
+    #[serde(default)]
+    pub liens: Vec<crate::liens::LienModifie>,
 }
 
 /// Une réponse à un commentaire du PDF.
@@ -155,6 +158,7 @@ impl Retouches {
             && self.statuts.is_empty()
             && self.images.is_empty()
             && self.signets.is_none()
+            && self.liens.is_empty()
     }
 }
 
@@ -169,7 +173,7 @@ fn objet_de(repere: &str) -> Option<ObjectId> {
 }
 
 /// Le repère d'une annotation, d'après sa place dans le tableau /Annots de sa page.
-fn repere(entree: &Object, page: usize, position: usize) -> String {
+pub(crate) fn repere(entree: &Object, page: usize, position: usize) -> String {
     match entree {
         Object::Reference(id) => repere_objet(*id),
         _ => format!("p{page}-{position}"),
@@ -177,7 +181,10 @@ fn repere(entree: &Object, page: usize, position: usize) -> String {
 }
 
 /// Le tableau /Annots d'une page (écrit dans la page, ou objet à part).
-fn annotations_de<'a>(document: &'a Document, page: &'a Dictionary) -> Option<&'a Vec<Object>> {
+pub(crate) fn annotations_de<'a>(
+    document: &'a Document,
+    page: &'a Dictionary,
+) -> Option<&'a Vec<Object>> {
     page.get(b"Annots")
         .ok()
         .map(|o| resoudre(document, o))

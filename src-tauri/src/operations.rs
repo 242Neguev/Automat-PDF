@@ -26,6 +26,7 @@ use crate::imposition::{self, Disposition};
 use crate::impression::{self, Feuille, Imprimante, OptionsImpression, Reglages};
 use crate::lecteur_defaut::{self, Demande, EtatLecteur};
 use crate::libreoffice::{self, Convertisseurs};
+use crate::liens;
 use crate::marques::{self, OptionsMarques, Placement};
 use crate::memoire;
 use crate::messagerie::{self, Compte};
@@ -621,6 +622,8 @@ pub fn annoter_pdf(
     let base = pdf::charger(&octets, &nom)?;
     let mut document = base.clone();
     if let Some(retouches) = retouches {
+        // Les liens d'abord : leurs repères sont ceux du PDF d'origine, avant les suppressions.
+        liens::retoucher(&mut document, &retouches.liens)?;
         commentaires::retoucher(&mut document, retouches);
         formulaires::remplir(&mut document, &retouches.champs)?;
         images_edition::appliquer(&mut document, &retouches.images, image_de_remplacement)?;
@@ -1008,9 +1011,10 @@ pub fn proprietes_imprimante(
     impression::proprietes(app, fenetre, imprimante, pilote)
 }
 
-/// Signets, liens, pièces jointes et calques d'un PDF, pour le lecteur.
+/// Les signets, les liens, les pièces jointes et les calques d'un PDF, tel qu'il a été reçu (avant
+/// les retouches du lecteur) : les repères de ses liens sont ceux que les retouches visent.
 pub fn navigation_pdf(chemin: &str) -> Result<Navigation, Erreur> {
-    let document = pdf::charger(&memoire::pdf(chemin)?, &nom_de(chemin))?;
+    let document = pdf::charger(&memoire::origine(chemin)?, &nom_de(chemin))?;
     Ok(navigation::navigation(&document))
 }
 
@@ -1176,6 +1180,8 @@ pub fn retoucher_lecture(chemin: &str, retouches: &Retouches) -> Result<(), Erre
             return Ok(None);
         }
         let mut document = pdf::charger(origine, &nom)?;
+        // Les liens d'abord : leurs repères sont ceux du PDF d'origine, avant les suppressions.
+        liens::retoucher(&mut document, &retouches.liens)?;
         commentaires::retoucher(&mut document, retouches);
         formulaires::remplir(&mut document, &retouches.champs)?;
         images_edition::appliquer(&mut document, &retouches.images, image_de_remplacement)?;

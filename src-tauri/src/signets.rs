@@ -250,7 +250,7 @@ fn meme_destination(lue: Option<&Destination>, voulue: Option<&Destination>) -> 
 /// `[page /XYZ gauche haut null]` : le bord gauche de la page affichée, à `y` points de son haut
 /// (son haut sans `y`), le zoom inchangé. Pour une page tournée aussi : le point est celui que
 /// l'on voit en haut à gauche.
-fn destination_xyz(document: &Document, page: ObjectId, y: Option<f64>) -> Object {
+pub(crate) fn destination_xyz(document: &Document, page: ObjectId, y: Option<f64>) -> Object {
     let cadre = match document.get_dictionary(page) {
         Ok(dictionnaire) => Cadre::de_page(document, dictionnaire),
         Err(_) => Cadre {

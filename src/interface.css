@@ -1235,6 +1235,66 @@ textarea.champ-pdf__saisie {
 .indice-correction[data-attention] {
   color: var(--mantine-color-orange-8);
 }
+/* Liens (1.5.0) : dans l'éditeur, ceux créés ici en pointillés bleus, leur cible au survol ; avec
+   l'outil Lien, ceux du PDF aussi, en pointillés plus discrets : un clic ouvre leur fenêtre. Ils ne
+   se voient pas dans le PDF enregistré. La page reste blanche en thème sombre : couleurs fixes. */
+.couche-annotations[data-outil="lien"] {
+  cursor: crosshair;
+}
+.annotation-lien {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px dashed rgb(28, 100, 180);
+  border-radius: 2px;
+  background: rgba(28, 100, 180, 0.08);
+}
+.couche-annotations[data-outil="lien"] .annotation-lien:not([data-trace]) {
+  cursor: pointer;
+}
+.annotation-lien__cible {
+  position: absolute;
+  left: -1.5px;
+  bottom: 100%;
+  display: none;
+  align-items: center;
+  gap: 3px;
+  max-width: 260px;
+  padding: 1px 5px;
+  border-radius: 3px 3px 0 0;
+  background: rgb(28, 100, 180);
+  color: white;
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.annotation-lien:hover .annotation-lien__cible,
+.annotation-lien[data-selectionnee] .annotation-lien__cible {
+  display: inline-flex;
+}
+.lien-pdf-modifiable {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1.5px dashed rgba(28, 100, 180, 0.55);
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.lien-pdf-modifiable:hover,
+.lien-pdf-modifiable:focus-visible,
+.lien-pdf-modifiable[data-ouvert] {
+  border-style: solid;
+  border-color: rgb(28, 100, 180);
+  background: rgba(28, 100, 180, 0.1);
+  outline: none;
+}
+.cible-lien {
+  position: absolute;
+  pointer-events: none;
+}
 .annotation-blanc {
   position: absolute;
   background: white;

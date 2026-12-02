@@ -1,7 +1,7 @@
 // Annotations du lecteur (éditeur de PDF, première étape) : surlignages, notes, texte et images,
 // en points de la page affichée depuis son coin en haut à gauche, comme les mots du cœur. Elles
 // restent dans l'interface (annuler et rétablir faciles) jusqu'à l'enregistrement d'un nouveau PDF.
-import type { EtatRevue, RetoucheImagePdf, RetouchesPdf } from "../coeur";
+import type { DestinationPdf, EtatRevue, RetoucheImagePdf, RetouchesPdf } from "../coeur";
 import { versLeCoeur as signetsVersLeCoeur, type SignetModifiable } from "./signets";
 
 export type Teinte = "jaune" | "vert" | "rose" | "bleu" | "noir" | "rouge" | "marine";
@@ -175,14 +175,18 @@ export type Annotation =
   /** Champ de formulaire à créer (1.0.0), à sa place sur la page. */
   | { id: string; sorte: "nouveauChamp"; page: number; zone: Zone; champ: ReglagesChamp }
   /** Les signets du PDF, tels qu'on les a laissés (1.5.0) : le dernier état, une seule fois dans l'historique. */
-  | { id: string; sorte: "signets"; page: number; signets: SignetModifiable[] };
+  | { id: string; sorte: "signets"; page: number; signets: SignetModifiable[] }
+  /** Lien créé (1.5.0) : la zone mène à une page du document, ou ouvre une page web ou un e-mail. */
+  | { id: string; sorte: "lien"; page: number; zone: Zone; destination: DestinationPdf | null; adresse: string | null }
+  /** Lien du PDF (`cible` : son repère) qui mène ailleurs (1.5.0) : une seule fois par lien dans l'historique. */
+  | { id: string; sorte: "lienPdf"; page: number; cible: string; destination: DestinationPdf | null; adresse: string | null };
 
 /** Un champ à créer (1.0.0). */
 export type ChampNeuf = Annotation & { sorte: "nouveauChamp" };
 export const estChampNeuf = (annotation: Annotation): annotation is ChampNeuf => annotation.sorte === "nouveauChamp";
 
 /** Une retouche du PDF lui-même : une étape de l'historique, que le cœur applique à sa copie en mémoire. */
-type SorteRetouche = "suppression" | "retouche" | "champ" | "reponse" | "statut" | "imagePdf" | "signets";
+type SorteRetouche = "suppression" | "retouche" | "champ" | "reponse" | "statut" | "imagePdf" | "signets" | "lienPdf";
 
 /**
  * Les retouches du PDF lui-même (ses commentaires supprimés ou changés, ses champs remplis, les
@@ -195,7 +199,8 @@ export const estRetouche = (annotation: Annotation): annotation is Annotation & 
   annotation.sorte === "reponse" ||
   annotation.sorte === "statut" ||
   annotation.sorte === "imagePdf" ||
-  annotation.sorte === "signets";
+  annotation.sorte === "signets" ||
+  annotation.sorte === "lienPdf";
 
 /** Ce que le cœur reçoit : les annotations sans leur identifiant (ni l'ancien texte d'une
  * correction), en laissant de côté les vides. Une correction vide efface le mot. */
@@ -208,6 +213,7 @@ export function pourLeCoeur(annotations: Annotation[]) {
       if (a.sorte === "dessin") return a.points.length >= 2;
       if (a.sorte === "forme") return Math.hypot(a.fin.x - a.debut.x, a.fin.y - a.debut.y) >= 1;
       if (a.sorte === "signature") return a.trace.traits.some((trait) => trait.length > 0);
+      if (a.sorte === "lien") return a.zone.largeur >= 1 && a.zone.hauteur >= 1 && (a.destination !== null || a.adresse !== null);
       return true;
     })
     .map((annotation) => {
@@ -497,6 +503,7 @@ export function zoneDe(annotation: Annotation): Zone {
     case "tampon":
     case "signature":
     case "nouveauChamp":
+    case "lien":
       return annotation.zone;
     case "note":
       return { x: annotation.x, y: annotation.y, largeur: 20, hauteur: 20 };
@@ -506,6 +513,7 @@ export function zoneDe(annotation: Annotation): Zone {
     case "reponse":
     case "statut":
     case "signets":
+    case "lienPdf":
       return { x: 0, y: 0, largeur: 0, hauteur: 0 };
     case "imagePdf":
       return annotation.zone ?? { x: 0, y: 0, largeur: 0, hauteur: 0 };
@@ -556,12 +564,14 @@ export function retouchesDe(annotations: Annotation[], initiales: Record<string,
   const statuts = new Map<string, { etat: EtatRevue; auteur: string; date: string }>();
   const images = new Map<string, RetouchesPdf["images"][number]>();
   let signets: RetouchesPdf["signets"] = null;
+  const liens = new Map<string, RetouchesPdf["liens"][number]>();
   for (const annotation of annotations) {
     if (annotation.sorte === "suppression") supprimes.add(annotation.cible);
     else if (annotation.sorte === "retouche") textes.set(annotation.cible, annotation.texte);
     else if (annotation.sorte === "reponse") reponses.push({ cible: annotation.cible, texte: annotation.texte, auteur: annotation.auteur, date: annotation.date });
     else if (annotation.sorte === "statut") statuts.set(annotation.cible, { etat: annotation.etat, auteur: annotation.auteur, date: annotation.date });
     else if (annotation.sorte === "signets") signets = signetsVersLeCoeur(annotation.signets);
+    else if (annotation.sorte === "lienPdf") liens.set(annotation.cible, { cible: annotation.cible, destination: annotation.destination, adresse: annotation.adresse });
     else if (annotation.sorte === "imagePdf") {
       // Toujours dans le même ordre : deux historiques équivalents donnent les mêmes retouches.
       const { page, rang, supprimee, zone, remplacement, rotation, miroir, recadrage } = annotation;
@@ -585,6 +595,8 @@ export function retouchesDe(annotations: Annotation[], initiales: Record<string,
       .sort((a, b) => a.page - b.page || a.rang - b.rang),
     // Les signets laissés par le lecteur (1.5.0) : tout le sommaire, réécrit par le cœur.
     signets,
+    // La dernière cible de chaque lien du PDF qui mène ailleurs (1.5.0), sauf s'il est supprimé.
+    liens: [...liens.values()].filter((lien) => !supprimes.has(lien.cible)).sort((a, b) => (a.cible < b.cible ? -1 : a.cible > b.cible ? 1 : 0)),
   };
 }
 
@@ -596,7 +608,8 @@ export const retouchesVides = (retouches: RetouchesPdf) =>
   retouches.reponses.length === 0 &&
   retouches.statuts.length === 0 &&
   retouches.images.length === 0 &&
-  retouches.signets === null;
+  retouches.signets === null &&
+  retouches.liens.length === 0;
 
 /**
  * Nombre de changements en cours d'un document : les annotations posées, plus chaque commentaire
@@ -607,7 +620,8 @@ export function nombreDeModifications(annotations: Annotation[]): number {
   let posees = 0;
   for (const annotation of annotations) {
     if (annotation.sorte === "champ") cibles.add(`champ:${annotation.nom}`);
-    else if (annotation.sorte === "suppression" || annotation.sorte === "retouche") cibles.add(`commentaire:${annotation.cible}`);
+    // Un lien du PDF compte comme un commentaire : une fois, qu'il mène ailleurs ou qu'il soit supprimé.
+    else if (annotation.sorte === "suppression" || annotation.sorte === "retouche" || annotation.sorte === "lienPdf") cibles.add(`commentaire:${annotation.cible}`);
     else if (annotation.sorte === "statut") cibles.add(`statut:${annotation.cible}`);
     else if (annotation.sorte === "imagePdf") cibles.add(`image:${annotation.page}:${annotation.rang}`);
     else if (annotation.sorte === "signets") cibles.add("signets");

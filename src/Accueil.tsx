@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { CloseButton, Grid, Group, Paper, SimpleGrid, Stack, Text, TextInput, Title, UnstyledButton } from "@mantine/core";
-import { IconBookmark, IconSearch, IconShieldCheck, IconUpload, IconVolume } from "@tabler/icons-react";
+import { IconBookmark, IconLink, IconSearch, IconShieldCheck, IconUpload, IconVolume } from "@tabler/icons-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { nomDe } from "./donnees/chemins";
 import { ilYa, type DocumentRecent } from "./donnees/recents";
@@ -22,6 +22,7 @@ interface EntreeLecteur {
 const DANS_LE_LECTEUR: EntreeLecteur[] = [
   { lecteur: "voix", icone: IconVolume },
   { lecteur: "signets", icone: IconBookmark },
+  { lecteur: "liens", icone: IconLink },
 ];
 const texteDeLEntree = (entree: EntreeLecteur | DefinitionOutil) => {
   if (!("lecteur" in entree)) return texteDe(entree);
@@ -164,7 +165,8 @@ export default function Accueil({ groupes, recents, onLire, onOutil, onFichiers 
 
   /**
    * Une entrée du lecteur : un PDF à choisir, ouvert dans le lecteur avec le panneau de la voix (lire
-   * à voix haute), ou en mode Annoter sur ses signets (modifier les signets, 1.5.0).
+   * à voix haute), ou en mode Annoter sur ses signets (modifier les signets, 1.5.0) ou avec l'outil Lien
+   * (ajouter un lien, 1.5.0).
    */
   async function ouvrirDansLeLecteur(sorte: EntreeLecteur["lecteur"]) {
     const choisi = await open({ multiple: false, directory: false, filters: [{ name: textes.lecteur.filtre, extensions: ["pdf"] }] });

@@ -27,6 +27,7 @@ use crate::erreur::Erreur;
 use crate::formulaires;
 use crate::geometrie::{Cadre, Matrice, boite};
 use crate::images::ImagePdf;
+use crate::liens;
 use crate::marques::{self, Placement};
 use crate::police::{self, Famille};
 use crate::police_origine::{self, Ecrit, EtatTexte, PoliceOrigine};
@@ -269,6 +270,16 @@ pub enum Annotation {
     /// PDF par `formulaires::creer_champs`.
     #[serde(rename = "nouveauChamp")]
     NouveauChamp(formulaires::NouveauChamp),
+    /// Lien (1.5.0) : la zone mène à une page du document (en haut, ou à `y` points de son haut),
+    /// ou ouvre une page web ou un e-mail. Sans bordure : la page montre déjà où cliquer.
+    Lien {
+        page: usize,
+        zone: Zone,
+        #[serde(default)]
+        destination: Option<crate::navigation::Destination>,
+        #[serde(default)]
+        adresse: Option<String>,
+    },
 }
 
 impl Annotation {
@@ -285,7 +296,8 @@ impl Annotation {
             | Annotation::Forme { page, .. }
             | Annotation::Dessin { page, .. }
             | Annotation::Tampon { page, .. }
-            | Annotation::Signature { page, .. } => *page,
+            | Annotation::Signature { page, .. }
+            | Annotation::Lien { page, .. } => *page,
             Annotation::NouveauChamp(champ) => champ.page,
         }
     }
@@ -1645,6 +1657,34 @@ pub(crate) fn annoter(
                 (trace, *teinte, *initiales),
                 pages_intactes,
             )?,
+            Annotation::Lien {
+                zone,
+                destination,
+                adresse,
+                ..
+            } => {
+                let (haut, bas) = (hauteur - zone.y, hauteur - zone.y - zone.hauteur);
+                let rectangle = boite(
+                    vers_page,
+                    &[
+                        (zone.x, haut),
+                        (zone.x + zone.largeur, haut),
+                        (zone.x, bas),
+                        (zone.x + zone.largeur, bas),
+                    ],
+                );
+                let (cle, valeur) =
+                    liens::cible(document, destination.as_ref(), adresse.as_deref())?;
+                let mut lien = dictionary! {
+                    "Type" => "Annot",
+                    "Subtype" => "Link",
+                    "Rect" => nombres(rectangle),
+                    "Border" => nombres([0.0, 0.0, 0.0]),
+                    "F" => 4,
+                };
+                lien.set(cle, valeur);
+                rattacher(document, page, lien)?;
+            }
             // Déjà faits, avant le reste ; les champs créés, par `formulaires::creer_champs`.
             Annotation::Correction { .. }
             | Annotation::Blanc { .. }
@@ -2443,6 +2483,118 @@ mod tests {
             // Les lettres, au milieu, aussi ; hors de la zone, rien.
             assert_eq!(pixel(&sortie, 0, (300, 95)), [255, 255, 255]);
         }
+    }
+
+    #[test]
+    fn pose_un_lien_vers_une_page_un_site_ou_un_e_mail_meme_sur_une_page_tournee() {
+        use crate::navigation::{Destination, navigation};
+        let zone = Zone {
+            x: 72.0,
+            y: 100.0,
+            largeur: 150.0,
+            hauteur: 20.0,
+        };
+        let plus_bas = Zone { y: 200.0, ..zone };
+        let encore_plus_bas = Zone { y: 300.0, ..zone };
+        for source in [pdf_herite(2, "Sommaire"), page_tournee()] {
+            let derniere = charger(&source, "essai.pdf").unwrap().get_pages().len() - 1;
+            let sortie = annote(
+                &source,
+                &[
+                    Annotation::Lien {
+                        page: 0,
+                        zone,
+                        destination: Some(Destination {
+                            page: derniere,
+                            y: Some(50.0),
+                        }),
+                        adresse: None,
+                    },
+                    Annotation::Lien {
+                        page: 0,
+                        zone: plus_bas,
+                        destination: None,
+                        adresse: Some("https://www.sitech-global.com/fr".into()),
+                    },
+                    Annotation::Lien {
+                        page: 0,
+                        zone: encore_plus_bas,
+                        destination: None,
+                        adresse: Some("mailto:contact@exemple.com".into()),
+                    },
+                ],
+            );
+            assert_eq!(sous_types(&sortie, 0), vec!["Link", "Link", "Link"]);
+            // Sans bordure, imprimable (PDF/A) ; relus à leur place, avec leur cible.
+            let lien = &annotations_de(&sortie, 0)[0];
+            let bordure: Vec<f32> = lien
+                .get(b"Border")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|o| o.as_float().unwrap())
+                .collect();
+            assert_eq!(bordure, [0.0; 3]);
+            assert_eq!(lien.get(b"F").unwrap().as_i64().unwrap(), 4);
+            let liens = navigation(&charger(&sortie, "essai.pdf").unwrap())
+                .liens
+                .remove(0);
+            let lus: Vec<_> = liens
+                .iter()
+                .map(|l| {
+                    let arrondi = |v: f64| (v * 100.0).round() / 100.0;
+                    let place = (
+                        arrondi(l.x),
+                        arrondi(l.y),
+                        arrondi(l.largeur),
+                        arrondi(l.hauteur),
+                    );
+                    (place, l.destination.clone(), l.adresse.clone())
+                })
+                .collect();
+            assert_eq!(
+                lus,
+                vec![
+                    (
+                        (72.0, 100.0, 150.0, 20.0),
+                        Some(Destination {
+                            page: derniere,
+                            y: Some(50.0)
+                        }),
+                        None
+                    ),
+                    (
+                        (72.0, 200.0, 150.0, 20.0),
+                        None,
+                        Some("https://www.sitech-global.com/fr".to_string())
+                    ),
+                    (
+                        (72.0, 300.0, 150.0, 20.0),
+                        None,
+                        Some("mailto:contact@exemple.com".to_string())
+                    ),
+                ]
+            );
+            // Rien n'est dessiné.
+            assert_eq!(pixel(&sortie, 0, (73, 101)), [255, 255, 255]);
+        }
+        // Une adresse qui n'est ni une page web ni un e-mail : rien n'est enregistré.
+        let mut document = charger(&pdf_herite(1, "Script"), "essai.pdf").unwrap();
+        assert!(
+            annoter(
+                &mut document,
+                &[Annotation::Lien {
+                    page: 0,
+                    zone,
+                    destination: None,
+                    adresse: Some("javascript:alert(1)".into()),
+                }],
+                |_| unreachable!(),
+                false,
+            )
+            .is_err()
+        );
     }
 
     /// Un PDF d'une page dont le texte (`contenu`, en /F1) est écrit dans une police incorporée :

@@ -107,6 +107,13 @@ export const textes = {
         description: "Ajouter, renommer, ranger les signets d'un PDF, dans le lecteur",
         motsCles: "signet signets sommaire table des matières marque-page marque-pages favori favoris chapitre chapitres plan titres navigation ajouter créer modifier renommer ranger organiser supprimer",
       },
+      /** Ajouter un lien (1.5.0) : le PDF s'ouvre en mode Annoter, l'outil Lien choisi. */
+      liens: {
+        titre: "Ajouter un lien",
+        description: "Ajouter ou modifier les liens d'un PDF, vers une page, un site ou un e-mail, dans le lecteur",
+        motsCles:
+          "lien liens hyperlien hyperliens lien hypertexte url adresse site web internet e-mail mail courriel cliquable renvoi sommaire table des matières ajouter créer modifier changer supprimer, lien vers un site, lien vers une page, lien vers une adresse e-mail",
+      },
     },
   },
   lecteur: {
@@ -554,7 +561,7 @@ export const textes = {
     },
     annotation: {
       annoter: "Annoter",
-      annoterAide: "Surligner, souligner, barrer, ajouter une note, du texte, une forme, un tampon ou une image, puis enregistrer un nouveau PDF",
+      annoterAide: "Surligner, souligner, barrer, ajouter une note, du texte, une forme, un tampon, une image ou un lien, puis enregistrer un nouveau PDF",
       terminer: "Terminer",
       pdfSigne: "Ce PDF est signé numériquement : corriger son texte change ce qui a été signé, et ses signatures le signaleront.",
       /** Sous le texte d'une correction, pendant qu'on l'écrit : la police où il sera écrit. */
@@ -588,9 +595,30 @@ export const textes = {
           titre: "Correcteur blanc",
           aide: "Tracez un cadre sur ce qui doit disparaître : texte, trait, tache ou partie d'une image. Tout ce qui est dessous est retiré du fichier, puis recouvert de blanc.",
         },
+        lien: {
+          titre: "Lien",
+          aide: "Tracez la zone du lien sur la page, ou cliquez sur un mot, puis choisissez où il mène : une page du document, un site ou une adresse e-mail. Cliquez sur un lien (en pointillés) pour le modifier ou le supprimer.",
+        },
         gomme: { titre: "Gomme", aide: `Passez sur une annotation pour l'effacer : surlignage, trait, note, texte, forme, tampon ou image. ${MAC ? "⌘Z" : "Ctrl+Z"} la fait revenir.` },
       },
       teintes: { jaune: "Jaune", vert: "Vert", rose: "Rose", bleu: "Bleu", noir: "Noir", marine: "Bleu marine", rouge: "Rouge" },
+      /** La fenêtre d'un lien (1.5.0). */
+      lien: {
+        nouveau: "Nouveau lien",
+        modifier: "Modifier le lien",
+        mene: "Le lien mène à",
+        genres: { page: "Une page", site: "Un site", email: "Un e-mail" },
+        page: "Page du document",
+        surPages: (n: number) => (n > 1 ? `De 1 à ${n}` : "Ce document a une seule page"),
+        site: "Adresse du site",
+        email: "Adresse e-mail",
+        siteIncorrect: "Une adresse de site, comme https://exemple.com",
+        emailIncorrect: "Une adresse e-mail, comme nom@exemple.com",
+        supprimer: "Supprimer le lien",
+        annuler: "Annuler",
+        versPage: (n: number) => `Page ${n}`,
+        dansLePdf: "Lien du PDF",
+      },
       formes: { titre: "Forme", rectangle: "Rectangle", ellipse: "Ellipse", ligne: "Ligne", fleche: "Flèche" },
       epaisseur: "Épaisseur du trait",
       epaisseurs: { fin: "Fin", moyen: "Moyen", epais: "Épais" },
@@ -652,6 +680,7 @@ export const textes = {
         initiales: "Initiales",
         correction: "Correction",
         blanc: "Correcteur blanc",
+        lien: "Lien",
       },
       supprimer: "Supprimer ce commentaire",
       dejaDansLePdf: (n: number) =>

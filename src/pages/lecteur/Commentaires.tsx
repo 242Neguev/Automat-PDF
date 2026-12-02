@@ -32,6 +32,7 @@ import { estChampNeuf, estRetouche, TAMPONS, zoneDe, type Annotation, type Zone 
 import { dateLisible, ETATS, fils as filsDe, garderAuteur, lireAuteur, type Fil, type ReponseIci, type StatutFil } from "../../donnees/fils";
 import { textes } from "../../textes";
 import { couleur, iconeDe } from "./Annotations";
+import { libelleCible } from "./FenetreLien";
 
 const t = textes.lecteur.commentaires;
 const ta = textes.lecteur.annotation;
@@ -77,6 +78,8 @@ function resume(annotation: Annotation): { titre: string; detail: string | null 
       return { titre: t.sortes[annotation.sorte], detail: null };
     case "signature":
       return { titre: annotation.initiales ? t.sortes.initiales : t.sortes.signature, detail: null };
+    case "lien":
+      return { titre: t.sortes.lien, detail: libelleCible(annotation) };
     case "suppression":
     case "retouche":
     case "champ":
@@ -84,6 +87,7 @@ function resume(annotation: Annotation): { titre: string; detail: string | null 
     case "statut":
     case "imagePdf":
     case "signets":
+    case "lienPdf":
     case "nouveauChamp":
       return { titre: "", detail: null };
   }

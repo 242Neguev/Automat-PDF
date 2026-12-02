@@ -11,6 +11,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 use serde::{Deserialize, Serialize};
 
 use crate::calques::{self, Calques};
+use crate::commentaires::repere;
 use crate::geometrie::{Cadre, boite, rectangle, resoudre};
 use crate::pieces_jointes::{self, PieceJointe};
 
@@ -48,6 +49,9 @@ pub struct Signet {
 /// Un lien d'une page : sa zone, et où il mène.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Lien {
+    /// Son repère, comme celui d'un commentaire (« 12 0 », ou « p0-3 » écrit dans sa page) : de quoi
+    /// le modifier ou le supprimer dans l'éditeur (1.5.0).
+    pub id: String,
     pub x: f64,
     pub y: f64,
     pub largeur: f64,
@@ -126,7 +130,8 @@ pub fn navigation(document: &Document) -> Navigation {
         liens: document
             .get_pages()
             .into_values()
-            .map(|id| lecteur.liens(id))
+            .enumerate()
+            .map(|(rang, id)| lecteur.liens(id, rang))
             .collect(),
         pieces_jointes: pieces_jointes::lister(document),
         calques: calques::lire(document),
@@ -248,7 +253,8 @@ impl<'a> Lecteur<'a> {
         }
     }
 
-    fn liens(&self, id: ObjectId) -> Vec<Lien> {
+    /// Les liens de la page `id`, la `rang`-ième (0 : la première).
+    fn liens(&self, id: ObjectId, rang: usize) -> Vec<Lien> {
         let Ok(page) = self.document.get_dictionary(id) else {
             return Vec::new();
         };
@@ -261,8 +267,8 @@ impl<'a> Lecteur<'a> {
         let vers_vue = cadre.vers_vue();
         let (_, hauteur_page) = cadre.taille_vue();
         let mut liens = Vec::new();
-        for annotation in annotations.iter().take(LIENS_MAX) {
-            let Object::Dictionary(annotation) = resoudre(self.document, annotation) else {
+        for (position, entree) in annotations.iter().enumerate().take(LIENS_MAX) {
+            let Object::Dictionary(annotation) = resoudre(self.document, entree) else {
                 continue;
             };
             let sous_type = annotation
@@ -290,6 +296,7 @@ impl<'a> Lecteur<'a> {
                 continue;
             }
             liens.push(Lien {
+                id: repere(entree, rang, position),
                 x: gauche,
                 y: hauteur_page - haut,
                 largeur: droite - gauche,
@@ -590,13 +597,25 @@ pub(crate) mod tests {
 
     #[test]
     fn place_un_lien_interne_comme_les_mots() {
-        let navigation = navigation(&charger(&pdf_avec_lien(3, "Chapitre")));
+        let document = charger(&pdf_avec_lien(3, "Chapitre"));
+        let premiere = document.get_pages()[&1];
+        let objet = document
+            .get_dictionary(premiere)
+            .unwrap()
+            .get(b"Annots")
+            .unwrap()
+            .as_array()
+            .unwrap()[0]
+            .as_reference()
+            .unwrap();
+        let navigation = navigation(&document);
         assert!(navigation.signets.is_empty());
         assert_eq!(navigation.liens.len(), 3);
         // Rectangle [72 700 300 740] sur une page de 842 pt de haut ; destination en haut de la page 3.
         assert_eq!(
             navigation.liens[0],
             vec![Lien {
+                id: format!("{} {}", objet.0, objet.1),
                 x: 72.0,
                 y: 102.0,
                 largeur: 228.0,

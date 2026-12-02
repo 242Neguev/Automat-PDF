@@ -173,4 +173,18 @@ describe("recherche d'une tâche", () => {
     expect(avecLeLecteur("signer")).toEqual(["signature", "certificat"]);
     expect(avecLeLecteur("modifier un pdf")).toEqual([...(trouver("modifier un pdf") ?? []), "signets"]);
   });
+
+  it("mène aussi à « Ajouter un lien » (1.5.0)", () => {
+    // Toutes les entrées du lecteur, comme sur l'accueil.
+    const entrees = Object.entries(textes.accueil.dansLeLecteur).map(([cle, e]) => ({ cle, texte: `${e.titre} · ${e.description} · ${e.motsCles}` }));
+    const elements = [...OUTILS.map((cle) => ({ cle: cle as string, texte: texte(cle) })), ...entrees];
+    const avecLeLecteur = (recherche: string) => chercher(recherche, elements, (e) => e.texte)?.map((e) => e.cle);
+    for (const recherche of ["ajouter un lien", "lien hypertexte", "hyperlien", "lien vers un site", "lien vers une adresse e-mail", "modifier un lien"])
+      expect(avecLeLecteur(recherche), recherche).toEqual(["liens"]);
+    // Les signets et la voix restent trouvés ; une table des matières : des signets, ou des liens.
+    expect(avecLeLecteur("table des matières")).toEqual(["signets", "liens"]);
+    expect(avecLeLecteur("modifier les signets")).toEqual(["signets"]);
+    expect(avecLeLecteur("lire à voix haute")).toEqual(["voix"]);
+    expect(avecLeLecteur("signer")).toEqual(["signature", "certificat"]);
+  });
 });

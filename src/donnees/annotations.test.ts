@@ -225,8 +225,9 @@ describe("commentaires : souligner, barrer, formes, dessin, tampons", () => {
       statuts: [{ cible: "12 0", etat: "Accepted", auteur: "J", date: "D:20261201121500Z" }],
       images: [],
       signets: null,
+      liens: [],
     });
-    expect(retouchesDe([])).toEqual({ supprimes: [], textes: [], champs: [], reponses: [], statuts: [], images: [], signets: null });
+    expect(retouchesDe([])).toEqual({ supprimes: [], textes: [], champs: [], reponses: [], statuts: [], images: [], signets: null, liens: [] });
     expect(retouchesVides(retouchesDe([]))).toBe(true);
     expect(retouchesVides(retouchesDe(annotations))).toBe(false);
     expect(pourLeCoeur(annotations).map((a) => a.sorte)).toEqual(["note"]);

@@ -32,6 +32,7 @@ mod impression;
 mod informations_cachees;
 mod lecteur_defaut;
 mod libreoffice;
+mod liens;
 mod lot;
 mod ltv;
 #[cfg(target_os = "macos")]

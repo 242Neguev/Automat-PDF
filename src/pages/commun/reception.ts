@@ -89,7 +89,9 @@ export type DemandeLecture =
   /** Lire à voix haute (1.2.0, depuis la recherche de l'accueil) : le panneau de la voix s'ouvre. */
   | { sorte: "voix"; chemin: string }
   /** Modifier les signets (1.5.0, depuis la recherche de l'accueil) : le mode Annoter, sur les signets. */
-  | { sorte: "signets"; chemin: string };
+  | { sorte: "signets"; chemin: string }
+  /** Ajouter un lien (1.5.0, depuis la recherche de l'accueil) : le mode Annoter, l'outil Lien. */
+  | { sorte: "liens"; chemin: string };
 
 /** Fait ouvrir un PDF dans le lecteur, la recherche faite, à l'occurrence donnée. */
 export function demanderLecture(demande: DemandeLecture) {
