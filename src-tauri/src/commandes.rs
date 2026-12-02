@@ -785,6 +785,24 @@ pub async fn pdfa_lot<R: tauri::Runtime>(
     .await
 }
 
+/// Enchaîner des outils (1.6.0) : les étapes, dans l'ordre, sur chaque PDF, écrit une fois à la
+/// fin selon `sortie`. L'avancement est annoncé par l'événement `progression-chaine` : PDF faits,
+/// PDF en tout, étape en cours, pages lues et à lire (reconnaissance du texte).
+#[tauri::command]
+pub async fn enchainer_outils<R: tauri::Runtime>(
+    app: AppHandle<R>,
+    fichiers: Vec<String>,
+    etapes: Vec<crate::chaines::Etape>,
+    sortie: crate::chaines::Sortie,
+) -> Result<crate::chaines::LotChaine, Erreur> {
+    en_arriere_plan(move || {
+        crate::chaines::enchainer(&fichiers, &etapes, &sortie, &|avancee| {
+            let _ = app.emit("progression-chaine", avancee);
+        })
+    })
+    .await
+}
+
 /// Texte de chaque page, pour y repérer à qui elle appartient.
 #[tauri::command]
 pub async fn textes_pdf(chemin: String) -> Result<Vec<String>, Erreur> {
@@ -1185,6 +1203,24 @@ pub async fn enregistrer_enchainements(app: AppHandle, contenu: String) -> Resul
     let dossier = dossier_reglages(&app)?;
     en_arriere_plan(move || operations::enregistrer_reglages(&dossier, ENCHAINEMENTS, &contenu))
         .await
+}
+
+/// Fichier des chaînes d'outils enregistrées (outil « Enchaîner des outils », 1.6.0), dans le
+/// dossier de l'application. Un mot de passe n'y est jamais écrit.
+const CHAINES: &str = "chaines.json";
+
+/// Chaînes d'outils enregistrées (JSON ; vide la première fois).
+#[tauri::command]
+pub async fn lire_chaines(app: AppHandle) -> Result<String, Erreur> {
+    let dossier = dossier_reglages(&app)?;
+    en_arriere_plan(move || operations::lire_reglages(&dossier, CHAINES)).await
+}
+
+/// Enregistre les chaînes d'outils (JSON).
+#[tauri::command]
+pub async fn enregistrer_chaines(app: AppHandle, contenu: String) -> Result<(), Erreur> {
+    let dossier = dossier_reglages(&app)?;
+    en_arriere_plan(move || operations::enregistrer_reglages(&dossier, CHAINES, &contenu)).await
 }
 
 /// Fichier de la signature et des initiales dessinées dans le lecteur (0.7.0), gardées sur cet

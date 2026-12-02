@@ -52,10 +52,10 @@ export const REGLAGES_PAR_DEFAUT: Reglages = {
   },
 };
 
-const estObjet = (valeur: unknown): valeur is Record<string, unknown> => typeof valeur === "object" && valeur !== null && !Array.isArray(valeur);
+export const estObjet = (valeur: unknown): valeur is Record<string, unknown> => typeof valeur === "object" && valeur !== null && !Array.isArray(valeur);
 
 /** Valeur enregistrée si elle a le bon type, sinon celle par défaut (fichier ancien ou abîmé). */
-function reprendre<T extends object>(defaut: T, enregistre: unknown): T {
+export function reprendre<T extends object>(defaut: T, enregistre: unknown): T {
   if (!estObjet(enregistre)) return defaut;
   const resultat = { ...defaut };
   for (const cle of Object.keys(defaut) as (keyof T)[]) {

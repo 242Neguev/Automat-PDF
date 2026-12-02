@@ -226,7 +226,7 @@ pub enum ReglePages {
 
 impl ReglePages {
     /// Les pages (à partir de 0) d'un PDF de `nombre` pages ; vide : toutes.
-    fn pages(&self, nombre: usize) -> Result<Vec<usize>, Erreur> {
+    pub(crate) fn pages(&self, nombre: usize) -> Result<Vec<usize>, Erreur> {
         match self {
             ReglePages::Toutes => Ok(Vec::new()),
             ReglePages::SaufPremiere if nombre > 1 => Ok((1..nombre).collect()),

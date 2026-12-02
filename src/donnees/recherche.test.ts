@@ -141,6 +141,14 @@ describe("recherche d'une tâche", () => {
     expect(trouver("insérer une signature")).toEqual(["signature"]);
   });
 
+  it("mène à l'enchaînement de plusieurs outils (1.6.0)", () => {
+    for (const recherche of ["enchaîner des outils", "chaîne d'actions", "automatiser", "plusieurs outils à la suite", "macro", "tout faire d'un coup", "traitement en série"])
+      expect(trouver(recherche), recherche).toEqual(["enchainer"]);
+    // Chaque outil reste trouvé par ses mots.
+    expect(trouver("archiver")?.[0]).toBe("pdfa");
+    expect(trouver("numéroter les pages")).toEqual(["marques"]);
+  });
+
   it("accepte un début de mot et un pluriel", () => {
     expect(trouver("sign")).toEqual(["signature", "certificat"]);
     expect(trouver("signatures")).toEqual(["signature"]);

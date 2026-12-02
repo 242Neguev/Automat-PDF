@@ -83,24 +83,50 @@ pub fn reconnaitre_pdf(
     nom: &str,
     avancement: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<(Vec<u8>, Bilan), Erreur> {
-    let mut document = pdf::charger(&octets, nom)?;
+    let document = pdf::charger(&octets, nom)?;
     if signatures::a_des_signatures(&document, &octets) {
         return Err(Erreur::simple(
             "Ce PDF est signé numériquement : y ajouter son texte changerait ce qui a été signé.",
         ));
     }
-    let a_lire = pages_sans_texte(&octets, nom)?;
-    if a_lire.is_empty() {
-        return Err(Erreur::simple(
+    match reconnaitre_document(document, &octets, nom, avancement)? {
+        (Some(ecrit), bilan) => Ok((ecrit, bilan)),
+        (None, Bilan { pages_lues: 0, .. }) => Err(Erreur::simple(
             "Ce PDF a déjà du texte sur toutes ses pages : il n'y a rien à reconnaître.",
-        ));
+        )),
+        (None, _) => Err(Erreur::simple(
+            "Aucun texte n'a été reconnu sur ses pages : ce sont peut-être des photos ou des dessins.",
+        )),
     }
-    let lues = lire_pages(&octets, nom, &a_lire, avancement)?;
-    let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
+}
+
+/// Le texte des pages sans texte du PDF, reconnu et posé (une étape d'une chaîne d'outils, 1.6.0) :
+/// le PDF réécrit, ou rien s'il n'avait aucune page sans texte (`pages_lues` à 0) ou si aucun mot
+/// n'y a été reconnu ; et le bilan. `avancement(pages lues, pages à lire)`.
+pub(crate) fn reconnaitre_pages_sans_texte(
+    octets: &Arc<Vec<u8>>,
+    nom: &str,
+    avancement: &(dyn Fn(usize, usize) + Sync),
+) -> Result<(Option<Vec<u8>>, Bilan), Erreur> {
+    reconnaitre_document(pdf::charger(octets, nom)?, octets, nom, avancement)
+}
+
+fn reconnaitre_document(
+    mut document: Document,
+    octets: &Arc<Vec<u8>>,
+    nom: &str,
+    avancement: &(dyn Fn(usize, usize) + Sync),
+) -> Result<(Option<Vec<u8>>, Bilan), Erreur> {
+    let a_lire = pages_sans_texte(octets, nom)?;
     let mut bilan = Bilan {
         pages_lues: a_lire.len(),
         ..Bilan::default()
     };
+    if a_lire.is_empty() {
+        return Ok((None, bilan));
+    }
+    let lues = lire_pages(octets, nom, &a_lire, avancement)?;
+    let pages: Vec<ObjectId> = document.get_pages().into_values().collect();
     for (page, lignes) in lues {
         let (Some(&id), false) = (pages.get(page), lignes.is_empty()) else {
             continue;
@@ -110,11 +136,9 @@ pub fn reconnaitre_pdf(
         poser(&mut document, id, &lignes)?;
     }
     if bilan.mots == 0 {
-        return Err(Erreur::simple(
-            "Aucun texte n'a été reconnu sur ses pages : ce sont peut-être des photos ou des dessins.",
-        ));
+        return Ok((None, bilan));
     }
-    Ok((pdf::ecrire(document)?, bilan))
+    Ok((Some(pdf::ecrire(document)?), bilan))
 }
 
 /// Les pages données, lues par le moteur, quelques-unes à la fois. La première erreur arrête tout.

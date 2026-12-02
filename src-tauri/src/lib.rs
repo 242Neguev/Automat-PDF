@@ -5,6 +5,7 @@ mod calques;
 mod capture;
 mod caviardage;
 mod certificats_systeme;
+mod chaines;
 mod cms;
 mod codages;
 mod commandes;
@@ -310,6 +311,7 @@ pub fn run() {
             commandes::ouvrir_lien,
             commandes::compresser_pdf,
             commandes::compresser_lot,
+            commandes::enchainer_outils,
             commandes::poids_pdf,
             commandes::proteger_lot,
             commandes::lire_certificat,
@@ -357,6 +359,8 @@ pub fn run() {
             commandes::recus_au_lancement,
             commandes::lire_enchainements,
             commandes::enregistrer_enchainements,
+            commandes::lire_chaines,
+            commandes::enregistrer_chaines,
             commandes::lire_messagerie,
             commandes::enregistrer_messagerie,
             commandes::lire_confidentialite,

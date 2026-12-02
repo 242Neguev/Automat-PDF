@@ -1145,6 +1145,64 @@ export const marquerLot = (fichiers: string[], options: OptionsMarques, regle: R
 /** Une copie PDF/A de chaque PDF (« … - PDF-A.pdf »). */
 export const pdfaLot = (fichiers: string[], options: OptionsPdfa, dossier: string) => invoke<LotPdfa>("pdfa_lot", { fichiers, options, dossier });
 
+/** Enchaîner des outils (1.6.0) : une étape de la chaîne, et les réglages de son outil. */
+export type EtapeChaine =
+  | { outil: "ocr" }
+  | { outil: "marques"; options: OptionsMarques; regle: ReglePages }
+  | { outil: "informationsCachees"; choix: ChoixInformations }
+  | { outil: "compresser"; reglages: ReglagesCompression }
+  | { outil: "pdfa"; options: OptionsPdfa }
+  | { outil: "horodater"; valider: boolean }
+  | { outil: "motDePasse"; options: OptionsProtection };
+
+/** Les outils qu'une chaîne peut enchaîner. */
+export type OutilChaine = EtapeChaine["outil"];
+
+/** Où écrire les PDF : un seul, sous le nom choisi ; ou chacun dans un dossier, sous son nom suivi de `suffixe`. */
+export type SortieChaine = { sorte: "fichier"; chemin: string } | { sorte: "dossier"; dossier: string; suffixe: string };
+
+/** Où en est la chaîne : PDF faits, PDF en tout, l'étape en cours (son rang dans la chaîne), pages lues et à lire. */
+export interface AvanceeChaine {
+  fait: number;
+  total: number;
+  etape: number;
+  page: number;
+  pages: number;
+}
+
+/** Ce qu'une étape a fait d'un PDF. */
+export type FaitChaine =
+  | ({ outil: "ocr" } & BilanReconnaissance)
+  | { outil: "marques"; pages: number }
+  | { outil: "informationsCachees"; calquesRestants: number[] }
+  | ({ outil: "compresser" } & Bilan)
+  | ({ outil: "pdfa" } & ExamenPdfa)
+  | { outil: "horodater" }
+  | { outil: "motDePasse" };
+
+/** Ce que la chaîne a fait d'un PDF écrit (son rang dans la liste) : sa taille avant et après, et ce qu'en a fait chaque étape. */
+export interface RapportChaine {
+  rang: number;
+  avant: number;
+  apres: number;
+  faits: FaitChaine[];
+}
+
+/** Ce qu'a fait la chaîne : les PDF écrits, ceux en échec (l'étape est nommée), ce qu'elle a fait de chacun, les numéros Bates posés. */
+export interface LotChaine extends Conversions {
+  rapports: RapportChaine[];
+  bates: [number, number] | null;
+}
+
+/** Les étapes, dans l'ordre, sur chaque PDF, écrit une fois à la fin ; avancement par l'événement « progression-chaine ». */
+export const enchainerOutils = (fichiers: string[], etapes: EtapeChaine[], sortie: SortieChaine) => invoke<LotChaine>("enchainer_outils", { fichiers, etapes, sortie });
+
+/** Les chaînes enregistrées (JSON ; vide la première fois). */
+export const lireChaines = () => invoke<string>("lire_chaines");
+
+/** Enregistre les chaînes (JSON). */
+export const enregistrerChaines = (contenu: string) => invoke<void>("enregistrer_chaines", { contenu });
+
 /** Les PDF d'un dossier (outil « Rechercher dans des PDF »), rangés par chemin ; `enPlus` : il y en avait davantage. */
 export interface ListePdf {
   fichiers: string[];

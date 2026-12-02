@@ -24,6 +24,7 @@ import {
   IconLayersIntersect,
   IconLayoutColumns,
   IconLayoutGrid,
+  IconListNumbers,
   IconLock,
   IconNumbers,
   IconPencil,
@@ -32,6 +33,7 @@ import {
   IconPhotoPlus,
   IconScan,
   IconScissors,
+  IconSettingsAutomation,
   IconShieldLock,
   IconSignature,
   IconSpyOff,
@@ -72,6 +74,7 @@ import MotDePasse from "./pages/securite/MotDePasse";
 import ExtrairePages from "./pages/separation/ExtrairePages";
 import SeparationParPersonne from "./pages/separation/SeparationParPersonne";
 import SeparationPdf from "./pages/separation/SeparationPdf";
+import Enchainer from "./pages/automatiser/Enchainer";
 import { textes } from "./textes";
 
 export type Outil = keyof typeof textes.outils;
@@ -172,6 +175,12 @@ export const GROUPES: Groupe[] = [
       { cle: "comparer", icone: IconFileDiff, page: Comparer, accepte: ["pdf"] },
       { cle: "rechercher", icone: IconFolderSearch, page: RechercherDossier, accepte: ["pdf"] },
     ],
+  },
+  {
+    cle: "automatiser",
+    teinte: "orchidee",
+    icone: IconSettingsAutomation,
+    outils: [{ cle: "enchainer", icone: IconListNumbers, page: Enchainer, accepte: ["pdf"] }],
   },
 ];
 
