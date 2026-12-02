@@ -949,7 +949,78 @@ export interface Bilan {
 }
 
 /** Enregistre dans `sortie` le PDF allégé. */
-export const compresserPdf = (chemin: string, niveau: "legere" | "moyenne" | "forte", sortie: string) => invoke<Bilan>("compresser_pdf", { chemin, niveau, sortie });
+/** Compresse un PDF au niveau choisi, ou d'après les réglages avancés (1.5.0) quand ils sont donnés. */
+export const compresserPdf = (chemin: string, niveau: "legere" | "moyenne" | "forte", sortie: string, avance: ReglagesCompression | null = null) =>
+  invoke<Bilan>("compresser_pdf", { chemin, niveau, avance, sortie });
+
+/** Réglages avancés de la compression (1.5.0) : les images (résolution, qualité), et ce qu'il faut retirer. */
+export interface ReglagesCompression {
+  images: boolean;
+  /** Points par pouce, à la taille où l'image s'affiche. */
+  ppp: number;
+  /** Qualité JPEG (10 à 95). */
+  qualite: number;
+  vignettes: boolean;
+  donneesPrivees: boolean;
+  metadonnees: boolean;
+  piecesJointes: boolean;
+  balises: boolean;
+}
+
+/** Les sortes de contenu que distingue « Ce qui pèse » (1.5.0). */
+export type SortePoids =
+  | "images"
+  | "polices"
+  | "pages"
+  | "commentaires"
+  | "piecesJointes"
+  | "medias"
+  | "signatures"
+  | "metadonnees"
+  | "signets"
+  | "balises"
+  | "vignettes"
+  | "profilsCouleur"
+  | "donneesPrivees"
+  | "structure";
+
+/** La place d'une sorte de contenu, et combien il y en a (images, polices incorporées, pages…). */
+export interface PartPoids {
+  sorte: SortePoids;
+  octets: number;
+  nombre: number;
+}
+
+/** Une image lourde : sa première page, ses pixels, son poids, son format, sa résolution affichée. */
+export interface ImageLourde {
+  page: number | null;
+  largeur: number;
+  hauteur: number;
+  octets: number;
+  format: "jpeg" | "jpeg2000" | "jbig2" | "ccitt" | "sansPerte" | "brute";
+  ppp: number | null;
+}
+
+/** Une police incorporée lourde, ses exemplaires réunis. */
+export interface PoliceLourde {
+  nom: string;
+  octets: number;
+  exemplaires: number;
+  partielle: boolean;
+}
+
+/** Ce qui pèse dans un PDF (1.5.0). */
+export interface PoidsPdf {
+  total: number;
+  parts: PartPoids[];
+  images: ImageLourde[];
+  polices: PoliceLourde[];
+  signe: boolean;
+  pdfa: string | null;
+  versions: number;
+}
+
+export const poidsPdf = (chemin: string) => invoke<PoidsPdf>("poids_pdf", { chemin });
 
 /** Texte de chaque page (lignes, mots, colonnes séparées par des tabulations ; vide si numérisée). */
 export const textesPdf = (chemin: string) => invoke<string[]>("textes_pdf", { chemin });
@@ -1059,7 +1130,8 @@ export interface LotPdfa extends Conversions {
 }
 
 /** Compresse chaque PDF dans `dossier` (« … - compressé.pdf ») ; avancement par l'événement « progression-conversion ». */
-export const compresserLot = (fichiers: string[], niveau: "legere" | "moyenne" | "forte", dossier: string) => invoke<LotCompression>("compresser_lot", { fichiers, niveau, dossier });
+export const compresserLot = (fichiers: string[], niveau: "legere" | "moyenne" | "forte", dossier: string, avance: ReglagesCompression | null = null) =>
+  invoke<LotCompression>("compresser_lot", { fichiers, niveau, avance, dossier });
 
 /** Protège chaque PDF par le même mot de passe, dans `dossier` (« … - protégé.pdf »). */
 export const protegerLot = (fichiers: string[], options: OptionsProtection, dossier: string) => invoke<Conversions>("proteger_lot", { fichiers, options, dossier });

@@ -25,6 +25,11 @@ describe("recherche d'une tâche", () => {
     expect(trouver("signer")).toEqual(["signature", "certificat"]);
     expect(trouver("alléger")).toEqual(["compresser"]);
     expect(trouver("réduire la taille")).toEqual(["compresser"]);
+    // L'optimiseur détaillé (1.5.0).
+    expect(trouver("pourquoi mon pdf est si lourd")).toEqual(["compresser"]);
+    expect(trouver("optimiseur pdf")).toEqual(["compresser"]);
+    expect(trouver("ce qui pèse")).toEqual(["compresser"]);
+    expect(trouver("résolution des images")).toEqual(["compresser"]);
     expect(trouver("mot de passe")).toEqual(["motDePasse"]);
     expect(trouver("bulletins de paie")).toEqual(["parPersonne"]);
     expect(trouver("réunir")).toContain("fusionner");

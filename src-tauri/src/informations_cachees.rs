@@ -144,7 +144,10 @@ fn texte(document: &Document, dictionnaire: &Dictionary, cle: &[u8]) -> Option<S
 }
 
 /// Chaque dictionnaire du document (ceux des flux compris, et ceux rangés dans d'autres).
-fn chaque_dictionnaire<'a>(document: &'a Document, mut action: impl FnMut(&'a Dictionary)) {
+pub(crate) fn chaque_dictionnaire<'a>(
+    document: &'a Document,
+    mut action: impl FnMut(&'a Dictionary),
+) {
     fn visiter<'a, F: FnMut(&'a Dictionary)>(objet: &'a Object, action: &mut F) {
         match objet {
             Object::Dictionary(dictionnaire) => {
@@ -165,7 +168,10 @@ fn chaque_dictionnaire<'a>(document: &'a Document, mut action: impl FnMut(&'a Di
 }
 
 /// La même chose, pour modifier chaque dictionnaire.
-fn chaque_dictionnaire_mut(document: &mut Document, mut action: impl FnMut(&mut Dictionary)) {
+pub(crate) fn chaque_dictionnaire_mut(
+    document: &mut Document,
+    mut action: impl FnMut(&mut Dictionary),
+) {
     fn visiter<F: FnMut(&mut Dictionary)>(objet: &mut Object, action: &mut F) {
         match objet {
             Object::Dictionary(dictionnaire) => {
@@ -612,7 +618,7 @@ fn signets(document: &Document) -> usize {
 
 /// Enregistrements successifs du fichier : chacun se termine par « %%EOF » ; un PDF optimisé pour
 /// le Web (linéarisé) en a un de plus dès le départ.
-fn versions(octets: &[u8]) -> usize {
+pub(crate) fn versions(octets: &[u8]) -> usize {
     let fins = octets
         .windows(5)
         .filter(|fenetre| *fenetre == b"%%EOF")
@@ -761,6 +767,19 @@ pub(crate) fn retirer_du_catalogue_noms(document: &mut Document, cle: &[u8]) {
     {
         catalogue.remove(b"Names");
     }
+}
+
+/// Les pièces jointes du document et celles des pages (leurs annotations), comme « Retirer les
+/// informations cachées » les retire (compresser, 1.5.0).
+pub(crate) fn retirer_toutes_les_pieces_jointes(document: &mut Document) {
+    retirer_annotations(
+        document,
+        Choix {
+            pieces_jointes: true,
+            ..Choix::default()
+        },
+    );
+    retirer_pieces_jointes(document);
 }
 
 pub(crate) fn retirer_pieces_jointes(document: &mut Document) {

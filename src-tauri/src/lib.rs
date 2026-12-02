@@ -62,6 +62,7 @@ mod pieces_jointes;
 mod pilotage;
 mod pixels;
 mod pkcs12;
+mod poids;
 mod police;
 mod police_origine;
 mod powershell;
@@ -309,6 +310,7 @@ pub fn run() {
             commandes::ouvrir_lien,
             commandes::compresser_pdf,
             commandes::compresser_lot,
+            commandes::poids_pdf,
             commandes::proteger_lot,
             commandes::lire_certificat,
             commandes::certificats_systeme,

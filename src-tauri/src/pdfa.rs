@@ -309,7 +309,7 @@ fn dictionnaire_mut<'a>(
 // ------------------------------------------------------------------------------- Nettoyage
 
 /// Ce que le PDF déclare déjà être, d'après ses métadonnées XMP (`pdfaid:part`, `conformance`).
-fn declaration(document: &Document) -> Option<String> {
+pub(crate) fn declaration(document: &Document) -> Option<String> {
     let catalogue = document.catalog().ok()?;
     let flux = resoudre(document, catalogue.get(b"Metadata").ok()?)
         .as_stream()

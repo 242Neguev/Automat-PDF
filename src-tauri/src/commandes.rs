@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::annotations::Annotation;
 use crate::caviardage::{ModeCaviardage, PageACaviarder, Rapport, Zone};
 use crate::commentaires::{Commentaire, Retouches};
-use crate::compression::{Bilan, Niveau};
+use crate::compression::{Bilan, Niveau, ReglagesCompression};
 use crate::confidentialite::Confidentialite;
 use crate::envoi::{BilanEnvoi, Message};
 use crate::erreur::Erreur;
@@ -594,14 +594,24 @@ pub async fn deverrouiller_lecture(chemin: String, mot_de_passe: String) -> Resu
     en_arriere_plan(move || operations::deverrouiller_lecture(&chemin, &mot_de_passe)).await
 }
 
-/// Enregistre le PDF allégé ; renvoie ce que la compression a fait.
+/// Enregistre le PDF allégé ; renvoie ce que la compression a fait. `avance` : les réglages
+/// avancés (1.5.0), à la place de ceux du niveau.
 #[tauri::command]
 pub async fn compresser_pdf(
     chemin: String,
     niveau: Niveau,
+    avance: Option<ReglagesCompression>,
     sortie: String,
 ) -> Result<Bilan, Erreur> {
-    en_arriere_plan(move || operations::compresser_pdf(&chemin, niveau, &sortie)).await
+    let reglages = avance.unwrap_or_else(|| niveau.reglages());
+    en_arriere_plan(move || operations::compresser_pdf(&chemin, reglages, &sortie)).await
+}
+
+/// Ce qui pèse dans un PDF (1.5.0) : la place de chaque sorte de contenu, les images et les
+/// polices les plus lourdes.
+#[tauri::command]
+pub async fn poids_pdf(chemin: String) -> Result<crate::poids::Poids, Erreur> {
+    en_arriere_plan(move || operations::poids_pdf(&chemin)).await
 }
 
 /// Traitement par lot : compresse chaque PDF dans `dossier`. L'avancement est annoncé par
@@ -611,10 +621,12 @@ pub async fn compresser_lot<R: tauri::Runtime>(
     app: AppHandle<R>,
     fichiers: Vec<String>,
     niveau: Niveau,
+    avance: Option<ReglagesCompression>,
     dossier: String,
 ) -> Result<crate::lot::LotCompression, Erreur> {
+    let reglages = avance.unwrap_or_else(|| niveau.reglages());
     en_arriere_plan(move || {
-        crate::lot::compresser(&fichiers, niveau, &dossier, &|fait, total| {
+        crate::lot::compresser(&fichiers, reglages, &dossier, &|fait, total| {
             let _ = app.emit("progression-conversion", (fait, total));
         })
     })

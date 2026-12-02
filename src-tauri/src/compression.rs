@@ -4,7 +4,9 @@
 //! allège nettement (photos, scans), sans perte sinon (dessins, captures d'écran). Les objets en
 //! double (polices et logos répétés après une fusion) ne sont gardés qu'une fois, les données
 //! inutiles à l'affichage (vignettes, données privées des logiciels de mise en page) sont
-//! retirées, et le reste est compressé et regroupé.
+//! retirées, et le reste est compressé et regroupé. Réglages avancés (1.5.0) : la résolution et la
+//! qualité des images au choix, ou les images gardées telles quelles ; retirer aussi les
+//! métadonnées XMP, les pièces jointes ou les balises d'accessibilité.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -21,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::erreur::Erreur;
 use crate::geometrie::{A4, Matrice};
+use crate::informations_cachees;
 use crate::pdf::{charger, contenu_page, dictionnaire};
 use crate::pixels::Pixels;
 
@@ -36,14 +39,54 @@ pub enum Niveau {
 }
 
 impl Niveau {
-    /// Résolution visée (points par pouce) et qualité JPEG.
-    fn reglages(self) -> (f64, u8) {
-        match self {
-            Niveau::Legere => (300.0, 85),
-            Niveau::Moyenne => (200.0, 72),
-            Niveau::Forte => (150.0, 60),
+    /// Les réglages du niveau : la résolution visée (points par pouce) et la qualité JPEG des
+    /// images ; les vignettes et les données privées retirées, le reste gardé.
+    pub fn reglages(self) -> ReglagesCompression {
+        let (ppp, qualite) = match self {
+            Niveau::Legere => (300, 85),
+            Niveau::Moyenne => (200, 72),
+            Niveau::Forte => (150, 60),
+        };
+        ReglagesCompression {
+            images: true,
+            ppp,
+            qualite,
+            vignettes: true,
+            donnees_privees: true,
+            metadonnees: false,
+            pieces_jointes: false,
+            balises: false,
         }
     }
+}
+
+/// Résolution visée des images, en points par pouce : au moins, au plus.
+pub const PPP_MIN: u32 = 50;
+pub const PPP_MAX: u32 = 600;
+/// Qualité JPEG : au moins, au plus.
+pub const QUALITE_MIN: u8 = 10;
+pub const QUALITE_MAX: u8 = 95;
+
+/// Ce que fait la compression (réglages avancés, 1.5.0) : ceux d'un niveau, ou choisis un à un.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReglagesCompression {
+    /// Alléger les images ; sinon, elles restent telles quelles.
+    pub images: bool,
+    /// Résolution visée des images, en points par pouce.
+    pub ppp: u32,
+    /// Qualité des images passées en JPEG.
+    pub qualite: u8,
+    /// Retirer les vignettes des pages.
+    pub vignettes: bool,
+    /// Retirer les données privées des logiciels qui ont fait le PDF.
+    pub donnees_privees: bool,
+    /// Retirer les métadonnées XMP (le titre et l'auteur des propriétés du document restent).
+    pub metadonnees: bool,
+    /// Retirer les pièces jointes.
+    pub pieces_jointes: bool,
+    /// Retirer les balises d'accessibilité (la structure lue par les lecteurs d'écran).
+    pub balises: bool,
 }
 
 /// Ce que la compression a fait : tailles (octets), images allégées, objets en double retirés.
@@ -59,23 +102,36 @@ pub struct Bilan {
 /// Au-delà, les formulaires imbriqués ne sont plus suivis (fichier malformé ou piégé).
 const FORMULAIRES_MAX: usize = 10_000;
 
-/// Relevé de la plus grande taille d'affichage (largeur et hauteur, en points) de chaque image.
+/// Où une image s'affiche : sa plus grande taille d'affichage (largeur et hauteur, en points), et
+/// la première page qui la dessine (0 : la première).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Affichage {
+    pub largeur: f64,
+    pub hauteur: f64,
+    pub page: usize,
+}
+
+/// Relevé de l'affichage de chaque image.
 struct Releve<'a> {
     document: &'a Document,
-    tailles: HashMap<ObjectId, (f64, f64)>,
+    tailles: HashMap<ObjectId, Affichage>,
     formulaires: usize,
+    /// La page parcourue.
+    page: usize,
 }
 
 impl<'a> Releve<'a> {
     /// Images dessinées par les pages, y compris dans les formulaires qu'elles dessinent (logos
     /// répétés, pages imposées…).
-    fn de(document: &'a Document) -> HashMap<ObjectId, (f64, f64)> {
+    fn de(document: &'a Document) -> HashMap<ObjectId, Affichage> {
         let mut releve = Releve {
             document,
             tailles: HashMap::new(),
             formulaires: 0,
+            page: 0,
         };
-        for page in document.get_pages().into_values() {
+        for (rang, page) in document.get_pages().into_values().enumerate() {
+            releve.page = rang;
             let Ok(dict) = document.get_dictionary(page) else {
                 continue;
             };
@@ -141,8 +197,14 @@ impl<'a> Releve<'a> {
                 let [a, b, c, d, _, _] = ctm.0;
                 let (largeur, hauteur) = (a.hypot(b), c.hypot(d));
                 if largeur >= 0.5 && hauteur >= 0.5 {
-                    let taille = self.tailles.entry(id).or_insert((0.0, 0.0));
-                    *taille = (taille.0.max(largeur), taille.1.max(hauteur));
+                    let page = self.page;
+                    let vue = self.tailles.entry(id).or_insert(Affichage {
+                        largeur: 0.0,
+                        hauteur: 0.0,
+                        page,
+                    });
+                    vue.largeur = vue.largeur.max(largeur);
+                    vue.hauteur = vue.hauteur.max(hauteur);
                 }
             }
             Some(b"Form") if profondeur < 12 && self.formulaires < FORMULAIRES_MAX => {
@@ -163,6 +225,11 @@ impl<'a> Releve<'a> {
             _ => {}
         }
     }
+}
+
+/// L'affichage de chaque image que les pages dessinent (dans leurs formulaires aussi).
+pub(crate) fn affichages(document: &Document) -> HashMap<ObjectId, Affichage> {
+    Releve::de(document)
 }
 
 /// Taille supposée d'une image qu'aucune page ne dessine directement (dans une annotation, un
@@ -370,16 +437,62 @@ fn dedoublonner(document: &mut Document) -> usize {
     remplacements.len()
 }
 
-/// Le PDF allégé ; si rien n'a pu être gagné, le PDF d'origine tel quel.
-pub fn compresser(octets: &[u8], nom: &str, niveau: Niveau) -> Result<(Vec<u8>, Bilan), Erreur> {
+/// Retire ce que les réglages demandent de retirer, en plus des images allégées.
+fn retirer(document: &mut Document, reglages: ReglagesCompression) {
+    if reglages.vignettes {
+        for page in document.get_pages().into_values() {
+            if let Ok(page) = document.get_dictionary_mut(page) {
+                page.remove(b"Thumb");
+            }
+        }
+    }
+    // Les données privées des logiciels : sur les pages, le catalogue, les formulaires dessinés.
+    if reglages.donnees_privees {
+        informations_cachees::chaque_dictionnaire_mut(document, |dictionnaire| {
+            dictionnaire.remove(b"PieceInfo");
+        });
+    }
+    if reglages.metadonnees {
+        informations_cachees::chaque_dictionnaire_mut(document, |dictionnaire| {
+            dictionnaire.remove(b"Metadata");
+        });
+    }
+    if reglages.pieces_jointes {
+        informations_cachees::retirer_toutes_les_pieces_jointes(document);
+    }
+    if reglages.balises {
+        if let Ok(catalogue) = document.catalog_mut() {
+            catalogue.remove(b"StructTreeRoot");
+            catalogue.remove(b"MarkInfo");
+        }
+        informations_cachees::chaque_dictionnaire_mut(document, |dictionnaire| {
+            dictionnaire.remove(b"StructParents");
+            dictionnaire.remove(b"StructParent");
+        });
+    }
+}
+
+/// Le PDF allégé, d'après les réglages ; si rien n'a pu être gagné, le PDF d'origine tel quel.
+pub fn compresser(
+    octets: &[u8],
+    nom: &str,
+    reglages: ReglagesCompression,
+) -> Result<(Vec<u8>, Bilan), Erreur> {
     let mut document = charger(octets, nom)?;
     let mut bilan = Bilan {
         avant: octets.len() as u64,
         ..Bilan::default()
     };
-    let images = images_a_alleger(&document);
+    let images = if reglages.images {
+        images_a_alleger(&document)
+    } else {
+        Vec::new()
+    };
     let tailles = Releve::de(&document);
-    let reglages = niveau.reglages();
+    let reglages_images = (
+        f64::from(reglages.ppp.clamp(PPP_MIN, PPP_MAX)),
+        reglages.qualite.clamp(QUALITE_MIN, QUALITE_MAX),
+    );
     // Plusieurs images à la fois, quatre au plus : chacune occupe sa place en mémoire une fois
     // décodée.
     let fils = std::thread::available_parallelism()
@@ -394,8 +507,8 @@ pub fn compresser(octets: &[u8], nom: &str, niveau: Niveau) -> Result<(Vec<u8>, 
                     lot.iter()
                         .filter_map(|&id| {
                             let flux = document.get_object(id).and_then(Object::as_stream).ok()?;
-                            let nouvelle =
-                                alleger(document, flux, tailles.get(&id).copied(), reglages)?;
+                            let affichage = tailles.get(&id).map(|vue| (vue.largeur, vue.hauteur));
+                            let nouvelle = alleger(document, flux, affichage, reglages_images)?;
                             // Gardée seulement si elle allège vraiment (10 % au moins).
                             (nouvelle.content.len() * 10 < flux.content.len() * 9)
                                 .then_some((id, nouvelle))
@@ -413,15 +526,7 @@ pub fn compresser(octets: &[u8], nom: &str, niveau: Niveau) -> Result<(Vec<u8>, 
     for (id, flux) in allegees {
         document.objects.insert(id, Object::Stream(flux));
     }
-    for page in document.get_pages().into_values() {
-        if let Ok(page) = document.get_dictionary_mut(page) {
-            page.remove(b"Thumb");
-            page.remove(b"PieceInfo");
-        }
-    }
-    if let Ok(catalogue) = document.catalog_mut() {
-        catalogue.remove(b"PieceInfo");
-    }
+    retirer(&mut document, reglages);
     bilan.doublons = dedoublonner(&mut document);
     document.prune_objects();
     document.compress();
@@ -545,7 +650,7 @@ mod tests {
     #[test]
     fn ramene_une_grande_photo_a_la_resolution_choisie() {
         let pdf = pdf_avec(photo(3000, 2000), AFFICHEE, None);
-        let (sortie, bilan) = compresser(&pdf, "photo.pdf", Niveau::Forte).unwrap();
+        let (sortie, bilan) = compresser(&pdf, "photo.pdf", Niveau::Forte.reglages()).unwrap();
         assert_eq!(bilan.images, 1);
         assert!(bilan.apres < bilan.avant / 10, "{bilan:?}");
         // 500 points (6,9 pouces) à 150 ppp : 1 042 pixels.
@@ -563,10 +668,127 @@ mod tests {
     }
 
     #[test]
+    fn suit_la_resolution_et_la_qualite_choisies() {
+        let pdf = pdf_avec(photo(3000, 2000), AFFICHEE, None);
+        let reglages = |ppp, qualite| ReglagesCompression {
+            ppp,
+            qualite,
+            ..Niveau::Forte.reglages()
+        };
+        // 500 points (6,9 pouces) : 72 ppp, 500 pixels ; 300 ppp, 2 083.
+        let (basse, _) = compresser(&pdf, "photo.pdf", reglages(72, 60)).unwrap();
+        assert_eq!(images(&basse), jpeg(500));
+        let (fine, _) = compresser(&pdf, "photo.pdf", reglages(300, 60)).unwrap();
+        assert_eq!(images(&fine), jpeg(2083));
+        // Une qualité plus basse allège encore la même image.
+        let (mediocre, _) = compresser(&pdf, "photo.pdf", reglages(72, 20)).unwrap();
+        assert!(
+            mediocre.len() < basse.len(),
+            "{} {}",
+            mediocre.len(),
+            basse.len()
+        );
+        // Hors des bornes : ramenées aux bornes (50 ppp au moins).
+        let (bornee, _) = compresser(&pdf, "photo.pdf", reglages(1, 0)).unwrap();
+        assert_eq!(images(&bornee)[0].0, 347);
+        // Les images gardées telles quelles.
+        let telles = ReglagesCompression {
+            images: false,
+            ..Niveau::Forte.reglages()
+        };
+        let (gardee, bilan) = compresser(&pdf, "photo.pdf", telles).unwrap();
+        assert_eq!(bilan.images, 0);
+        assert_eq!(images(&gardee), [(3000, "FlateDecode".to_string())]);
+    }
+
+    #[test]
+    fn retire_ce_que_les_reglages_avances_demandent() {
+        use crate::poids::tests::{ecrit, pdf_lourd};
+        use crate::poids::{Sorte, peser};
+        let octets = ecrit(pdf_lourd(), false);
+        let page = |document: &Document| {
+            document
+                .get_dictionary(document.get_pages()[&1])
+                .unwrap()
+                .clone()
+        };
+        // Les réglages d'un niveau : les vignettes et les données privées retirées, le reste gardé.
+        let (moyenne, _) = compresser(&octets, "lourd.pdf", Niveau::Moyenne.reglages()).unwrap();
+        let document = charger(&moyenne, "lourd.pdf").unwrap();
+        let catalogue = document.catalog().unwrap();
+        for cle in [
+            b"Metadata".as_slice(),
+            b"StructTreeRoot",
+            b"MarkInfo",
+            b"Names",
+        ] {
+            assert!(catalogue.has(cle), "{}", String::from_utf8_lossy(cle));
+        }
+        let premiere = page(&document);
+        assert!(!premiere.has(b"Thumb") && !premiere.has(b"PieceInfo"));
+        assert!(premiere.has(b"StructParents"));
+        // Tout retiré, les images gardées telles quelles ; les propriétés du document restent.
+        let tout = ReglagesCompression {
+            images: false,
+            metadonnees: true,
+            pieces_jointes: true,
+            balises: true,
+            ..Niveau::Moyenne.reglages()
+        };
+        let (allege, bilan) = compresser(&octets, "lourd.pdf", tout).unwrap();
+        assert_eq!(bilan.images, 0);
+        let document = charger(&allege, "lourd.pdf").unwrap();
+        let catalogue = document.catalog().unwrap();
+        for cle in [
+            b"Metadata".as_slice(),
+            b"StructTreeRoot",
+            b"MarkInfo",
+            b"Names",
+        ] {
+            assert!(!catalogue.has(cle), "{}", String::from_utf8_lossy(cle));
+        }
+        assert!(!page(&document).has(b"StructParents"));
+        assert!(document.trailer.has(b"Info"));
+        let poids = peser(&allege, "lourd.pdf").unwrap();
+        // Les propriétés du document (le titre) restent : quelques octets de métadonnées.
+        assert!(
+            poids
+                .parts
+                .iter()
+                .all(|p| p.sorte != Sorte::Metadonnees || p.octets < 500)
+        );
+        for absente in [
+            Sorte::PiecesJointes,
+            Sorte::Balises,
+            Sorte::Vignettes,
+            Sorte::DonneesPrivees,
+        ] {
+            assert!(
+                poids.parts.iter().all(|p| p.sorte != absente),
+                "{absente:?}"
+            );
+        }
+        assert!(
+            poids
+                .parts
+                .iter()
+                .any(|p| p.sorte == Sorte::Images && p.octets >= 360_000)
+        );
+        // Avec les réglages du niveau, la pièce jointe restait.
+        assert!(
+            peser(&moyenne, "lourd.pdf")
+                .unwrap()
+                .parts
+                .iter()
+                .any(|p| p.sorte == Sorte::PiecesJointes && p.octets >= 30_000)
+        );
+    }
+
+    #[test]
     fn suit_la_taille_affichee_jusque_dans_les_formulaires() {
         // Petite : 2 pouces de large, soit 300 pixels à 150 ppp.
         let petite = pdf_avec(photo(3000, 2000), "q 144 0 0 96 50 300 cm /Im1 Do Q", None);
-        let (sortie, _) = compresser(&petite, "p.pdf", Niveau::Forte).unwrap();
+        let (sortie, _) = compresser(&petite, "p.pdf", Niveau::Forte.reglages()).unwrap();
         assert_eq!(images(&sortie), jpeg(300));
         // Dans un formulaire réduit de moitié (comme sur une page imposée) : 250 points.
         let imposee = pdf_avec(
@@ -574,11 +796,11 @@ mod tests {
             "q 0.5 0 0 0.5 0 0 cm /Fm1 Do Q",
             Some(AFFICHEE),
         );
-        let (sortie, _) = compresser(&imposee, "i.pdf", Niveau::Forte).unwrap();
+        let (sortie, _) = compresser(&imposee, "i.pdf", Niveau::Forte.reglages()).unwrap();
         assert_eq!(images(&sortie), jpeg(521));
         // Jamais dessinée par une page : supposée occuper une page A4 (en paysage, 842 points).
         let cachee = pdf_avec(photo(3000, 2000), "", None);
-        let (sortie, _) = compresser(&cachee, "c.pdf", Niveau::Forte).unwrap();
+        let (sortie, _) = compresser(&cachee, "c.pdf", Niveau::Forte.reglages()).unwrap();
         assert_eq!(images(&sortie), jpeg(1754));
     }
 
@@ -595,7 +817,7 @@ mod tests {
             [if encre { 40 } else { 228 } + grain; 3]
         });
         let pdf = pdf_avec(scan, "q 595.28 0 0 841.89 0 0 cm /Im1 Do Q", None);
-        let (sortie, bilan) = compresser(&pdf, "scan.pdf", Niveau::Forte).unwrap();
+        let (sortie, bilan) = compresser(&pdf, "scan.pdf", Niveau::Forte.reglages()).unwrap();
         assert_eq!(bilan.images, 1);
         // Déjà à la bonne résolution : seulement recompressée.
         assert_eq!(images(&sortie), jpeg(1240));
@@ -611,7 +833,7 @@ mod tests {
             }
         });
         let pdf = pdf_avec(damier, AFFICHEE, None);
-        let (sortie, bilan) = compresser(&pdf, "dessin.pdf", Niveau::Moyenne).unwrap();
+        let (sortie, bilan) = compresser(&pdf, "dessin.pdf", Niveau::Moyenne.reglages()).unwrap();
         assert_eq!(bilan.images, 1);
         assert_eq!(images(&sortie), [(1389, "FlateDecode".to_string())]);
     }
@@ -629,7 +851,7 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(images(&fusion).len(), 2);
-        let (sortie, bilan) = compresser(&fusion, "fusion.pdf", Niveau::Legere).unwrap();
+        let (sortie, bilan) = compresser(&fusion, "fusion.pdf", Niveau::Legere.reglages()).unwrap();
         assert!(bilan.doublons >= 1, "{bilan:?}");
         assert_eq!(images(&sortie).len(), 1);
         assert_eq!(Document::load_mem(&sortie).unwrap().get_pages().len(), 2);
@@ -638,7 +860,7 @@ mod tests {
     #[test]
     fn rend_le_pdf_d_origine_quand_rien_n_est_gagne() {
         let pdf = fusionner(&[("t.pdf".to_string(), pdf_herite(1, "Court"))]).unwrap();
-        let (sortie, bilan) = compresser(&pdf, "court.pdf", Niveau::Forte).unwrap();
+        let (sortie, bilan) = compresser(&pdf, "court.pdf", Niveau::Forte.reglages()).unwrap();
         assert!(bilan.apres <= bilan.avant);
         if bilan.apres == bilan.avant {
             assert_eq!(sortie, pdf);

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::compression::{self, Niveau};
+use crate::compression::{self, ReglagesCompression};
 use crate::erreur::{Echec, Erreur};
 use crate::fichiers::{self, Nature};
 use crate::marques::{self, OptionsMarques};
@@ -143,7 +143,7 @@ pub struct LotCompression {
 /// Compresse chaque PDF au niveau choisi (« … - compressé.pdf »).
 pub fn compresser(
     fichiers: &[String],
-    niveau: Niveau,
+    reglages: ReglagesCompression,
     dossier: &str,
     avancement: Avancement,
 ) -> Result<LotCompression, Erreur> {
@@ -154,7 +154,7 @@ pub fn compresser(
         " - compressé",
         avancement,
         |nom, octets, cible| {
-            let (ecrit, bilan) = compression::compresser(&octets, nom, niveau)?;
+            let (ecrit, bilan) = compression::compresser(&octets, nom, reglages)?;
             fichiers::enregistrer(cible, &ecrit)?;
             Ok((bilan.avant, bilan.apres))
         },
@@ -433,7 +433,7 @@ mod tests {
         let etapes = RefCell::new(Vec::new());
         let lot = compresser(
             &sources,
-            Niveau::Moyenne,
+            crate::compression::Niveau::Moyenne.reglages(),
             &sortie.to_string_lossy(),
             &|fait, total| etapes.borrow_mut().push((fait, total)),
         )

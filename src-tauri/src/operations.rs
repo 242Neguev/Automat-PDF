@@ -13,7 +13,7 @@ use crate::calques::{self, Visibilite};
 use crate::capture;
 use crate::caviardage::{self, ModeCaviardage, PageACaviarder, Rapport, Zone};
 use crate::commentaires::{self, Commentaire, Retouches};
-use crate::compression::{self, Bilan, Niveau};
+use crate::compression::{self, Bilan, ReglagesCompression};
 use crate::confidentialite::{self, Confidentialite};
 use crate::envoi::{BilanEnvoi, Message};
 use crate::erreur::Erreur;
@@ -766,10 +766,20 @@ pub fn deverrouiller_pdf(chemin: &str, mot_de_passe: &str, sortie: &str) -> Resu
 }
 
 /// Enregistre dans `sortie` le PDF allégé ; renvoie ce que la compression a fait.
-pub fn compresser_pdf(chemin: &str, niveau: Niveau, sortie: &str) -> Result<Bilan, Erreur> {
-    let (octets, bilan) = compression::compresser(&memoire::pdf(chemin)?, &nom_de(chemin), niveau)?;
+pub fn compresser_pdf(
+    chemin: &str,
+    reglages: ReglagesCompression,
+    sortie: &str,
+) -> Result<Bilan, Erreur> {
+    let (octets, bilan) =
+        compression::compresser(&memoire::pdf(chemin)?, &nom_de(chemin), reglages)?;
     fichiers::enregistrer(sortie, &octets)?;
     Ok(bilan)
+}
+
+/// Ce qui pèse dans un PDF (1.5.0).
+pub fn poids_pdf(chemin: &str) -> Result<crate::poids::Poids, Erreur> {
+    crate::poids::peser(&memoire::pdf(chemin)?, &nom_de(chemin))
 }
 
 /// Texte de chaque page, pour y repérer à qui elle appartient.
