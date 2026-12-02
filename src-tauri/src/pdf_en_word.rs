@@ -101,16 +101,16 @@ pub(crate) struct Ligne {
 }
 
 impl Ligne {
-    fn debut(&self) -> f64 {
+    pub(crate) fn debut(&self) -> f64 {
         self.segments[0].debut
     }
 
-    fn fin(&self) -> f64 {
+    pub(crate) fn fin(&self) -> f64 {
         self.segments[self.segments.len() - 1].fin
     }
 
     /// Ligne d'une liste : elle commence par une puce ou un numéro (« 1. », « a) »).
-    fn commence_par_une_puce(&self) -> bool {
+    pub(crate) fn commence_par_une_puce(&self) -> bool {
         commence_par_une_puce(&self.segments[0].texte())
     }
 }
@@ -540,7 +540,7 @@ fn continue_le_paragraphe(bloc: &[Ligne], ligne: &Ligne, droite_page: f64) -> bo
 }
 
 /// Les paragraphes de la page : des lignes groupées.
-fn blocs(lignes: Vec<Ligne>, droite_page: f64) -> Vec<Vec<Ligne>> {
+pub(crate) fn blocs(lignes: Vec<Ligne>, droite_page: f64) -> Vec<Vec<Ligne>> {
     let mut blocs: Vec<Vec<Ligne>> = Vec::new();
     for ligne in lignes {
         match blocs.last_mut() {
@@ -605,7 +605,7 @@ impl Images {
 }
 
 /// Bord gauche et bord droit du texte de la page : ce seront ses marges.
-fn bords(lignes: &[Ligne], largeur: f64) -> (f64, f64) {
+pub(crate) fn bords(lignes: &[Ligne], largeur: f64) -> (f64, f64) {
     let gauche = lignes
         .iter()
         .map(Ligne::debut)

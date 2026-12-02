@@ -117,8 +117,8 @@ fn nombre(document: &Document, objet: &Object) -> Option<f64> {
 }
 
 /// Ce qu'il faut d'une police pour situer ses caractères : octets par code, largeurs, hauteur.
-struct Police {
-    octets_par_code: usize,
+pub(crate) struct Police {
+    pub(crate) octets_par_code: usize,
     /// Largeurs en millièmes de la taille.
     largeurs: HashMap<u32, f64>,
     defaut: Option<f64>,
@@ -126,12 +126,12 @@ struct Police {
     standard: Option<String>,
     /// Facteur des largeurs (polices Type 3 : matrice de la police).
     facteur: f64,
-    montee: f64,
-    descente: f64,
+    pub(crate) montee: f64,
+    pub(crate) descente: f64,
 }
 
 impl Police {
-    fn largeur(&self, code: u32) -> Option<f64> {
+    pub(crate) fn largeur(&self, code: u32) -> Option<f64> {
         self.largeurs
             .get(&code)
             .copied()
@@ -143,7 +143,7 @@ impl Police {
             .map(|largeur| largeur * self.facteur)
     }
 
-    fn de(document: &Document, police: &Dictionary) -> Police {
+    pub(crate) fn de(document: &Document, police: &Dictionary) -> Police {
         let nom = |cle: &[u8]| {
             police
                 .get(cle)

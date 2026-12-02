@@ -855,11 +855,11 @@ export const textes = {
     },
     accessibilite: {
       titre: "Accessibilité",
-      description: "Lisible par un lecteur d'écran ?",
+      description: "Vérifier, puis rendre lisible à tous",
       sousTitre:
-        "Vérifier qu'un PDF se lit avec un lecteur d'écran (personnes aveugles ou malvoyantes) et se parcourt au clavier : balises, langue, titre, images décrites, tableaux, listes, titres. Rien n'est modifié.",
+        "Vérifier qu'un PDF se lit avec un lecteur d'écran (personnes aveugles ou malvoyantes) et se parcourt au clavier, puis le rendre accessible : balises, langue, titre, images décrites. Le PDF d'origine ne change pas.",
       motsCles:
-        "accessibilité accessible lecteur d'écran malvoyant malvoyants aveugle aveugles non-voyant handicap handicapés vérifier vérification contrôle conformité pdf/ua ua balises balisage balisé texte de remplacement alternatif alt rgaa wcag section 508, est-ce que mon pdf est accessible, vérifier l'accessibilité",
+        "accessibilité accessible lecteur d'écran malvoyant malvoyants aveugle aveugles non-voyant handicap handicapés vérifier vérification contrôle conformité pdf/ua ua balises balisage balisé baliser texte de remplacement alternatif alt décrire les images rgaa wcag section 508, est-ce que mon pdf est accessible, vérifier l'accessibilité, rendre un pdf accessible, baliser un pdf",
     },
     enchainer: {
       titre: "Enchaîner des outils",
@@ -2251,7 +2251,7 @@ export const textes = {
       balise: {
         titre: "PDF balisé",
         aide: "Les balises disent ce qu'est chaque partie (titre, paragraphe, liste, tableau, image) : c'est ce que suit un lecteur d'écran.",
-        corriger: "Refaites le PDF depuis son document d'origine en gardant les balises (dans Word : Options de l'enregistrement en PDF ; dans LibreOffice : « PDF balisé »).",
+        corriger: "« Rendre accessible » (plus haut) le balise d'après son contenu. Pour un balisage plus fidèle, refaites-le depuis son document d'origine en gardant les balises (dans Word : Options de l'enregistrement en PDF ; dans LibreOffice : « PDF balisé »).",
       },
       balisesConnues: {
         titre: "Balises connues",
@@ -2266,17 +2266,17 @@ export const textes = {
       langue: {
         titre: "Langue du document",
         aide: "La langue est indiquée : le lecteur d'écran prend la bonne voix et la bonne prononciation.",
-        corriger: "Indiquez la langue dans le document d'origine (dans Word : Révision, Langue), puis refaites le PDF.",
+        corriger: "« Rendre accessible » (plus haut) l'indique.",
       },
       titre: {
         titre: "Titre du document",
         aide: "Le PDF a un titre, que les lecteurs de PDF montrent à la place du nom du fichier.",
-        corriger: "Donnez un titre au document d'origine (dans Word : Fichier, Informations, Propriétés, Titre), puis refaites le PDF.",
+        corriger: "« Rendre accessible » (plus haut) le donne, et le montre à la place du nom du fichier.",
       },
       metadonnees: {
         titre: "Métadonnées",
         aide: "Le PDF a des métadonnées XMP, avec son titre : les outils d'accessibilité les lisent.",
-        corriger: "Refaites le PDF avec un logiciel qui écrit les métadonnées (Word, LibreOffice), après avoir donné un titre au document.",
+        corriger: "« Rendre accessible » (plus haut) les ajoute, avec le titre et la langue.",
       },
       signets: {
         titre: "Signets d'un long document",
@@ -2291,42 +2291,52 @@ export const textes = {
       contenuBalise: {
         titre: "Tout le contenu balisé",
         aide: "Tout ce qui est sur les pages est balisé, ou marqué comme décoration (filets, fonds, en-têtes répétés) pour être sauté.",
-        corriger: "Refaites le PDF depuis son document d'origine en gardant les balises. Un texte ou un tampon ajouté après coup n'est pas balisé.",
+        corriger: "« Rendre accessible » (plus haut) balise un PDF qui ne l'est pas. Un PDF déjà balisé où l'on a ajouté du texte ou un tampon se refait depuis son document d'origine.",
       },
       annotationsBalisees: {
         titre: "Commentaires et liens balisés",
         aide: "Chaque commentaire, chaque lien a sa place dans les balises.",
-        corriger: "Refaites le PDF depuis son document d'origine : ses liens y seront balisés.",
+        corriger: "« Rendre accessible » (plus haut) balise les liens et les commentaires d'un PDF qui ne l'est pas ; un PDF déjà balisé se refait depuis son document d'origine.",
       },
       annotationsDecrites: {
         titre: "Liens et commentaires décrits",
         aide: "Chaque lien a une description, que le lecteur d'écran annonce (« Écrire au service RH ») ; chaque commentaire a son texte.",
-        corriger: "Refaites le PDF depuis son document d'origine avec un logiciel qui décrit les liens (Word, LibreOffice), ou donnez un texte à chaque commentaire.",
+        corriger: "« Rendre accessible » (plus haut) décrit chaque lien par le texte qu'il recouvre, et chaque commentaire par sa sorte.",
       },
       ordreTabulation: {
         titre: "Ordre de tabulation",
         aide: "Sur les pages qui ont des liens, des commentaires ou des champs, la touche Tab les parcourt dans l'ordre des balises.",
-        corriger: "Refaites le PDF depuis son document d'origine en gardant les balises.",
+        corriger: "« Rendre accessible » (plus haut) la règle sur chaque page qui en a besoin.",
       },
       codage: {
         titre: "Caractères lisibles",
         aide: "Chaque police dit quels caractères elle affiche : le texte se lit et se copie sans signes étranges.",
         corriger: "Refaites le PDF avec des polices courantes ; ou reconnaissez le texte des pages concernées (outil Reconnaître le texte).",
       },
+      polices: {
+        titre: "Polices incorporées",
+        aide: "Chaque police qui affiche du texte est dans le fichier, comme le veut la norme : le PDF s'affiche partout à l'identique.",
+        corriger: "« Rendre accessible » (plus haut) incorpore les polices standard (Helvetica, Times, Courier) ; pour une autre police (Calibri, Arial…), refaites le PDF en incorporant les polices (dans Word : Options, « Incorporer les polices dans le fichier »).",
+      },
+      medias: {
+        titre: "Vidéos et sons décrits",
+        aide: "Chaque vidéo, chaque son du PDF a une description et un type de fichier.",
+        corriger: "« Rendre accessible » (plus haut) décrit chaque vidéo d'après son annotation ou le nom de son fichier.",
+      },
       champsBalises: {
         titre: "Champs balisés",
         aide: "Chaque champ du formulaire a sa place dans les balises.",
-        corriger: "Refaites le formulaire depuis son document d'origine en gardant les balises.",
+        corriger: "« Rendre accessible » (plus haut) balise les champs d'un PDF qui ne l'est pas ; un formulaire déjà balisé se refait depuis son document d'origine.",
       },
       descriptionsChamps: {
         titre: "Champs décrits",
         aide: "Chaque champ a une description (son info-bulle), que le lecteur d'écran annonce : « Votre nom », « Date d'arrivée ».",
-        corriger: "Donnez une info-bulle à chaque champ dans le logiciel qui a fait le formulaire.",
+        corriger: "« Rendre accessible » (plus haut) décrit chaque champ par son nom ; une description plus parlante se donne dans le logiciel qui a fait le formulaire.",
       },
       figures: {
         titre: "Images décrites",
         aide: "Chaque image a un texte de remplacement qui dit ce qu'elle montre.",
-        corriger: "Décrivez chaque image dans le document d'origine (dans Word : clic droit sur l'image, « Modifier le texte de remplacement »), puis refaites le PDF.",
+        corriger: "Décrivez chaque image dans « Rendre accessible » (plus haut).",
       },
       altImbriques: {
         titre: "Descriptions non imbriquées",
@@ -2390,7 +2400,51 @@ export const textes = {
       "dc:title": "pas de titre dans les métadonnées XMP",
       Link: "un lien",
       Text: "une note",
+      Alt: "une vidéo ou un son sans description",
+      CT: "une vidéo ou un son sans type de fichier",
     } as Record<string, string>,
+    rendre: {
+      titre: "Rendre ce PDF accessible",
+      aBaliser:
+        "Automat-PDF le balise d'après son contenu : titres, paragraphes, listes, tableaux, images, liens et champs ; les en-têtes et pieds de page répétés, les numéros de page, les traits et les fonds deviennent des décorations, que le lecteur d'écran saute.",
+      dejaBalise: "Ce PDF est déjà balisé : ses balises sont gardées. Automat-PDF décrit ses images, ses liens et ses champs.",
+      commun: "Il indique aussi la langue et le titre, ajoute les métadonnées et incorpore les polices standard. Le PDF d'origine ne change pas.",
+      signe: "Ce PDF est signé numériquement : le rendre accessible le réécrirait, et sa signature ne vaudrait plus. Faites-le avant de le signer.",
+      protege: "Ce PDF a des restrictions (impression, copie…) : retirez-les d'abord avec l'outil Mot de passe.",
+      lecture: "Préparation…",
+      titreDocument: "Titre du document",
+      titreAide: "Il s'affiche à la place du nom du fichier, et le lecteur d'écran l'annonce.",
+      langue: "Langue du document",
+      langueAide: "Le lecteur d'écran prend la voix et la prononciation de cette langue.",
+      images: (n: number) => (n > 1 ? `Les ${n} images à décrire` : "L'image à décrire"),
+      imagesAide: "Dites en quelques mots ce que montre chaque image, comme à quelqu'un qui ne la voit pas : « Le logo d'Eau sèche », « Graphique : les ventes doublent en un an ». Un simple ornement se coche « décoratif ».",
+      page: (n: number) => `Page ${n}`,
+      description: "Ce que montre l'image",
+      decorative: "Décorative (un ornement, un fond) : le lecteur d'écran la saute",
+      nonDecrites: (n: number) =>
+        n > 1 ? `${n} images ne sont pas décrites : un lecteur d'écran dira seulement « image ».` : "Une image n'est pas décrite : un lecteur d'écran dira seulement « image ».",
+      raisonTitre: "Donnez un titre au document.",
+      raisonLangue: "Choisissez la langue du document.",
+      bouton: "Rendre accessible…",
+      nomFichier: (base: string) => `${base} - accessible.pdf`,
+      cree: "PDF accessible enregistré",
+      details: {
+        balise: (titres: number, paragraphes: number) =>
+          `Balisé d'après son contenu : ${titres} titre${titres > 1 ? "s" : ""}, ${paragraphes} paragraphe${paragraphes > 1 ? "s" : ""}.`,
+        listesTableaux: (listes: number, tableaux: number) =>
+          [listes > 0 ? `${listes} liste${listes > 1 ? "s" : ""}` : "", tableaux > 0 ? `${tableaux} tableau${tableaux > 1 ? "x" : ""}` : ""].filter(Boolean).join(", ") + ".",
+        images: (decrites: number, decoratives: number) =>
+          [decrites > 0 ? `${decrites} image${decrites > 1 ? "s" : ""} décrite${decrites > 1 ? "s" : ""}` : "", decoratives > 0 ? `${decoratives} décorative${decoratives > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ") + ".",
+        decorations: (n: number) => `${n} en-tête${n > 1 ? "s" : ""}, pied${n > 1 ? "s" : ""} de page ou fond${n > 1 ? "s" : ""} marqué${n > 1 ? "s" : ""} comme décoration.`,
+        liensChamps: (liens: number, champs: number) =>
+          [liens > 0 ? `${liens} lien${liens > 1 ? "s" : ""}` : "", champs > 0 ? `${champs} champ${champs > 1 ? "s" : ""}` : ""].filter(Boolean).join(" et ") + ` décrit${liens + champs > 1 ? "s" : ""}.`,
+        medias: (n: number) => `${n > 1 ? `${n} vidéos ou sons décrits` : "Une vidéo ou un son décrit"}.`,
+        polices: (noms: string[]) => `Police${noms.length > 1 ? "s" : ""} incorporée${noms.length > 1 ? "s" : ""} : ${noms.join(", ")}.`,
+        pdfua: "Il se déclare conforme à la norme PDF/UA : la vérification ne trouve plus rien à corriger. L'ordre de lecture et le contraste restent à vérifier vous-même.",
+        reste: (n: number) => (n > 1 ? `Il reste ${n} règles à corriger : voyez son rapport.` : "Il reste une règle à corriger : voyez son rapport."),
+      },
+      voirRapport: "Voir le rapport du PDF accessible",
+    },
     premierTitre: (niveau: string) => `le premier titre est de niveau ${niveau}`,
     titresQuiSautent: (avant: string, apres: string) => `un titre de niveau ${avant} puis un de niveau ${apres}`,
     colonnesParLigne: (largeurs: string) => `colonnes par ligne : ${largeurs}`,

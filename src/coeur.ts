@@ -1221,6 +1221,65 @@ export interface VerificationAccessibilite {
 /** Ce qui manque au PDF pour un lecteur d'écran, règle par règle ; rien n'est modifié. */
 export const verifierAccessibilite = (chemin: string) => invoke<VerificationAccessibilite>("verifier_accessibilite", { chemin });
 
+/** Rendre accessible (1.6.0) : une image à décrire (« p2-1 », ou « f3 » dans un PDF déjà balisé), sa page, sa place (fractions de la page) et sa description actuelle. */
+export interface ImageADecrire {
+  id: string;
+  page: number;
+  zone: { x: number; y: number; largeur: number; hauteur: number };
+  alt: string | null;
+}
+
+export interface PreparationAccessibilite {
+  /** Déjà balisé : ses balises sont gardées, ses figures reçoivent les descriptions. */
+  balise: boolean;
+  titre: string;
+  langue: string | null;
+  images: ImageADecrire[];
+  signe: boolean;
+  protege: boolean;
+}
+
+export interface DescriptionImage {
+  id: string;
+  texte: string;
+  decorative: boolean;
+}
+
+export interface OptionsAccessibilite {
+  titre: string;
+  langue: string;
+  images: DescriptionImage[];
+}
+
+export interface BilanAccessibilite {
+  balise: boolean;
+  titres: number;
+  paragraphes: number;
+  listes: number;
+  tableaux: number;
+  imagesDecrites: number;
+  imagesDecoratives: number;
+  imagesSansDescription: number;
+  decorations: number;
+  liens: number;
+  champs: number;
+  commentaires: number;
+  policesIncorporees: string[];
+  medias: number;
+  pdfua: boolean;
+}
+
+/** Le titre et la langue proposés, les images à décrire. */
+export const preparerAccessibilite = (chemin: string) => invoke<PreparationAccessibilite>("preparer_accessibilite", { chemin });
+
+/** Le PDF rendu accessible, écrit dans `sortie` : ce qui a été fait, et sa vérification. */
+export const rendreAccessible = (chemin: string, options: OptionsAccessibilite, sortie: string) =>
+  invoke<{ bilan: BilanAccessibilite; verification: VerificationAccessibilite }>("rendre_accessible", { chemin, options, sortie });
+
+/** L'image (JPEG) d'une zone d'une page, en fractions de la page. */
+export const apercuZone = (chemin: string, page: number, zone: ImageADecrire["zone"], dpi: number) =>
+  invoke<ArrayBuffer>("apercu_zone", { chemin, page, zone, dpi });
+
 /** Les chaînes enregistrées (JSON ; vide la première fois). */
 export const lireChaines = () => invoke<string>("lire_chaines");
 

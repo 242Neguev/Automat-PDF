@@ -150,7 +150,7 @@ describe("recherche d'une tâche", () => {
   });
 
   it("mène à la vérification de l'accessibilité (1.6.0)", () => {
-    for (const recherche of ["accessibilité", "pdf accessible", "lecteur d'écran", "malvoyant", "aveugle", "pdf/ua", "texte de remplacement", "balisage", "vérifier l'accessibilité", "rgaa"])
+    for (const recherche of ["accessibilité", "pdf accessible", "lecteur d'écran", "malvoyant", "aveugle", "pdf/ua", "texte de remplacement", "balisage", "vérifier l'accessibilité", "rgaa", "rendre un pdf accessible", "baliser un pdf", "décrire les images"])
       expect(trouver(recherche), recherche).toEqual(["accessibilite"]);
   });
 

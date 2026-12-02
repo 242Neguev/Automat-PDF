@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { RegleAccessibilite, VerificationAccessibilite } from "../coeur";
 import { textes } from "../textes";
-import { CATEGORIES, details, exempleLisible, parCategorie, plages, resume } from "./accessibilite";
+import {
+  CATEGORIES,
+  descriptionsEnvoyees,
+  details,
+  detailsDuBilan,
+  exempleLisible,
+  langueDeDepart,
+  langues,
+  nomAccessible,
+  nonDecrites,
+  parCategorie,
+  plages,
+  resume,
+} from "./accessibilite";
 
 const t = textes.accessibilite;
 
-/** Les 28 règles du cœur (accessibilite.rs), dans son ordre. */
+/** Les 30 règles du cœur (accessibilite.rs), dans son ordre. */
 const CLES = [
   "autorisation",
   "pagesEnImage",
@@ -22,6 +35,8 @@ const CLES = [
   "annotationsDecrites",
   "ordreTabulation",
   "codage",
+  "polices",
+  "medias",
   "champsBalises",
   "descriptionsChamps",
   "figures",
@@ -112,5 +127,70 @@ describe("vérifier l'accessibilité", () => {
     expect(exempleLisible("PoliceSansTable")).toBe("PoliceSansTable");
     expect(details(verification.regles[6])).toEqual(["Page 2", "Par exemple : un titre de niveau 1 puis un de niveau 3"]);
     expect(details(verification.regles[4])).toEqual(["Pages : 1 à 3"]);
+  });
+
+  it("propose la langue du PDF, ou le français", () => {
+    expect(langueDeDepart(null)).toBe("fr-FR");
+    expect(langueDeDepart("FR-fr")).toBe("fr-FR");
+    expect(langueDeDepart("français")).toBe("fr-FR");
+    expect(langueDeDepart("es-MX")).toBe("es-MX");
+    expect(langues("es-MX").slice(-1)[0]).toEqual({ value: "es-MX", label: "es-MX" });
+    expect(langues("fr-FR").filter((langue) => langue.value === "fr-FR")).toHaveLength(1);
+    expect(langues(null).map((langue) => langue.value)).toContain("ln");
+  });
+
+  it("envoie la description de chaque image, et dit celles qui n'en ont pas", () => {
+    const image = (id: string, alt: string | null = null) => ({ id, page: 0, zone: { x: 0, y: 0, largeur: 0.2, hauteur: 0.1 }, alt });
+    const images = [image("p1-1"), image("p1-2"), image("p2-1", "Ancienne"), image("p3-1")];
+    const saisies = { "p1-1": { texte: "  Le logo  ", decorative: false }, "p1-2": { texte: "", decorative: true }, "p3-1": { texte: "", decorative: false } };
+    const envoyees = descriptionsEnvoyees(images, saisies, false);
+    expect(envoyees).toEqual([
+      { id: "p1-1", texte: "Le logo", decorative: false },
+      { id: "p1-2", texte: "", decorative: true },
+      { id: "p2-1", texte: "Ancienne", decorative: false },
+      { id: "p3-1", texte: "", decorative: false },
+    ]);
+    expect(nonDecrites(envoyees)).toBe(1);
+    // Dans un PDF déjà balisé, une image ne devient pas une décoration.
+    expect(descriptionsEnvoyees(images, saisies, true)[1].decorative).toBe(false);
+    expect(nomAccessible("Rapport.PDF")).toBe("Rapport - accessible.pdf");
+  });
+
+  it("dit ce qu'a fait « Rendre accessible »", () => {
+    const bilan = {
+      balise: true,
+      titres: 3,
+      paragraphes: 12,
+      listes: 1,
+      tableaux: 1,
+      imagesDecrites: 1,
+      imagesDecoratives: 1,
+      imagesSansDescription: 0,
+      decorations: 6,
+      liens: 1,
+      champs: 0,
+      commentaires: 0,
+      policesIncorporees: ["Helvetica", "Helvetica-Bold"],
+      medias: 0,
+      pdfua: true,
+    };
+    const sansDefaut: VerificationAccessibilite = { pages: 3, balise: true, regles: [regle("balise", "document", "reussi")] };
+    expect(detailsDuBilan(bilan, sansDefaut)).toEqual({
+      details: [
+        "Balisé d'après son contenu : 3 titres, 12 paragraphes.",
+        "1 liste, 1 tableau.",
+        "1 image décrite, 1 décorative.",
+        "6 en-têtes, pieds de page ou fonds marqués comme décoration.",
+        "1 lien décrit.",
+        "Polices incorporées : Helvetica, Helvetica-Bold.",
+        t.rendre.details.pdfua,
+      ],
+      attention: false,
+    });
+    const avecDefaut: VerificationAccessibilite = { pages: 3, balise: true, regles: [regle("figures", "textesDeRemplacement", "echec")] };
+    const { details: lignes, attention } = detailsDuBilan({ ...bilan, pdfua: false, imagesDecoratives: 0 }, avecDefaut);
+    expect(attention).toBe(true);
+    expect(lignes[lignes.length - 1]).toBe("Il reste une règle à corriger : voyez son rapport.");
+    expect(lignes).toContain("1 image décrite.");
   });
 });

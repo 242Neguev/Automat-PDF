@@ -2,6 +2,7 @@ mod accessibilite;
 mod annotations;
 #[cfg(target_os = "macos")]
 mod applescript;
+mod balisage;
 mod calques;
 mod capture;
 mod caviardage;
@@ -315,6 +316,9 @@ pub fn run() {
             commandes::enchainer_outils,
             commandes::poids_pdf,
             commandes::verifier_accessibilite,
+            commandes::preparer_accessibilite,
+            commandes::rendre_accessible,
+            commandes::apercu_zone,
             commandes::proteger_lot,
             commandes::lire_certificat,
             commandes::certificats_systeme,

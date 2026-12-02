@@ -614,6 +614,74 @@ pub async fn poids_pdf(chemin: String) -> Result<crate::poids::Poids, Erreur> {
     en_arriere_plan(move || operations::poids_pdf(&chemin)).await
 }
 
+/// Rendre accessible (1.6.0) : le titre et la langue proposés, les images à décrire.
+#[tauri::command]
+pub async fn preparer_accessibilite(
+    chemin: String,
+) -> Result<crate::balisage::Preparation, Erreur> {
+    en_arriere_plan(move || {
+        let octets = crate::memoire::pdf(&chemin)?;
+        crate::balisage::preparer(octets, &operations::nom_de(&chemin))
+    })
+    .await
+}
+
+/// Ce que fait « Rendre accessible », et la vérification du PDF écrit.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Accessible {
+    pub bilan: crate::balisage::Bilan,
+    pub verification: crate::accessibilite::Verification,
+}
+
+/// Rendre accessible (1.6.0) : le PDF balisé (ou complété), décrit, écrit dans `sortie`, puis
+/// vérifié.
+#[tauri::command]
+pub async fn rendre_accessible(
+    chemin: String,
+    options: crate::balisage::OptionsAccessibilite,
+    sortie: String,
+) -> Result<Accessible, Erreur> {
+    en_arriere_plan(move || {
+        let octets = crate::memoire::pdf(&chemin)?;
+        let (ecrit, bilan) =
+            crate::balisage::rendre_accessible(octets, &operations::nom_de(&chemin), &options)?;
+        crate::fichiers::enregistrer(&sortie, &ecrit)?;
+        let verification = crate::accessibilite::verifier(
+            std::sync::Arc::new(ecrit),
+            &operations::nom_de(&sortie),
+        )?;
+        Ok(Accessible {
+            bilan,
+            verification,
+        })
+    })
+    .await
+}
+
+/// L'image d'une zone de page (JPEG), pour la montrer : une image à décrire.
+#[tauri::command]
+pub async fn apercu_zone(
+    chemin: String,
+    page: usize,
+    zone: crate::caviardage::Zone,
+    dpi: u32,
+) -> Result<Response, Erreur> {
+    en_arriere_plan(move || {
+        let octets = crate::memoire::pdf(&chemin)?;
+        crate::capture::image_zone(
+            octets,
+            &operations::nom_de(&chemin),
+            page,
+            zone,
+            dpi.clamp(36, 200),
+            crate::rendu::FormatImage::Jpeg,
+        )
+        .map(Response::new)
+    })
+    .await
+}
+
 /// Vérifier l'accessibilité (1.6.0) : ce qui manque au PDF pour un lecteur d'écran, règle par
 /// règle. Rien n'est modifié.
 #[tauri::command]

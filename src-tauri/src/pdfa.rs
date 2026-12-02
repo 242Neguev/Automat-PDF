@@ -2042,6 +2042,18 @@ fn mesures(police: StandardFont) -> (f64, f64, f64, f64, f64, i64) {
     }
 }
 
+/// Incorpore les polices standard (Helvetica, Times, Courier…) que le PDF nomme sans les contenir
+/// (Rendre accessible, 1.6.0, comme pour un PDF/A) : les noms des polices incorporées.
+pub(crate) fn incorporer_polices_standard(document: &mut Document) -> Vec<String> {
+    let releve = relever(document);
+    let mut programmes = Programmes::default();
+    let (incorporables, _) = classer_polices(document, &releve, &mut programmes);
+    let noms = noms_de_polices(document, incorporables.keys());
+    incorporer(document, &incorporables, &mut programmes);
+    corriger_polices_incorporees(document);
+    noms
+}
+
 /// Incorpore les polices standard : chaque police devient une police Type 1 avec son programme,
 /// son descripteur et les largeurs du programme.
 fn incorporer(

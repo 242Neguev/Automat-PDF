@@ -37,7 +37,7 @@ const PAGES_SANS_SIGNETS: usize = 20;
 const TEXTE_MIN: usize = 3;
 
 /// Les types de balises standard (PDF 1.7, et ceux qu'ajoute PDF 2.0).
-const STANDARD: &[&str] = &[
+pub(crate) const STANDARD: &[&str] = &[
     "Document",
     "Part",
     "Art",
@@ -203,14 +203,17 @@ fn manuelle(cle: &'static str, categorie: Categorie) -> Regle {
     }
 }
 
-fn resoudre<'a>(document: &'a Document, objet: &'a Object) -> &'a Object {
+pub(crate) fn resoudre<'a>(document: &'a Document, objet: &'a Object) -> &'a Object {
     match objet {
         Object::Reference(id) => document.get_object(*id).unwrap_or(objet),
         _ => objet,
     }
 }
 
-fn dictionnaire<'a>(document: &'a Document, objet: &'a Object) -> Option<&'a Dictionary> {
+pub(crate) fn dictionnaire<'a>(
+    document: &'a Document,
+    objet: &'a Object,
+) -> Option<&'a Dictionary> {
     match resoudre(document, objet) {
         Object::Dictionary(dictionnaire) => Some(dictionnaire),
         Object::Stream(flux) => Some(&flux.dict),
@@ -218,14 +221,18 @@ fn dictionnaire<'a>(document: &'a Document, objet: &'a Object) -> Option<&'a Dic
     }
 }
 
-fn nom<'a>(document: &'a Document, dictionnaire: &'a Dictionary, cle: &[u8]) -> Option<&'a [u8]> {
+pub(crate) fn nom<'a>(
+    document: &'a Document,
+    dictionnaire: &'a Dictionary,
+    cle: &[u8],
+) -> Option<&'a [u8]> {
     dictionnaire
         .get(cle)
         .ok()
         .and_then(|objet| resoudre(document, objet).as_name().ok())
 }
 
-fn entier(document: &Document, dictionnaire: &Dictionary, cle: &[u8]) -> Option<i64> {
+pub(crate) fn entier(document: &Document, dictionnaire: &Dictionary, cle: &[u8]) -> Option<i64> {
     dictionnaire
         .get(cle)
         .ok()
@@ -233,7 +240,11 @@ fn entier(document: &Document, dictionnaire: &Dictionary, cle: &[u8]) -> Option<
 }
 
 /// Un texte du PDF, non vide une fois les blancs retirés.
-fn texte_de(document: &Document, dictionnaire: &Dictionary, cle: &[u8]) -> Option<String> {
+pub(crate) fn texte_de(
+    document: &Document,
+    dictionnaire: &Dictionary,
+    cle: &[u8],
+) -> Option<String> {
     let objet = resoudre(document, dictionnaire.get(cle).ok()?);
     let texte = lopdf::decode_text_string(objet).ok()?;
     let texte = texte.trim();
@@ -241,7 +252,7 @@ fn texte_de(document: &Document, dictionnaire: &Dictionary, cle: &[u8]) -> Optio
 }
 
 /// Les éléments d'un tableau du PDF (lui-même par référence, au besoin), ou l'objet seul.
-fn liste<'a>(document: &'a Document, objet: &'a Object) -> Vec<&'a Object> {
+pub(crate) fn liste<'a>(document: &'a Document, objet: &'a Object) -> Vec<&'a Object> {
     match objet {
         Object::Array(elements) => elements.iter().collect(),
         Object::Reference(id) => match document.get_object(*id) {
@@ -496,7 +507,7 @@ impl Arbre {
 }
 
 /// Le type standard auquel la table des rôles ramène un type (un type standard reste le même).
-fn role(document: &Document, ecrit: &[u8], roles: Option<&Dictionary>) -> String {
+pub(crate) fn role(document: &Document, ecrit: &[u8], roles: Option<&Dictionary>) -> String {
     let mut actuel = ecrit.to_vec();
     for _ in 0..16 {
         let texte = String::from_utf8_lossy(&actuel).into_owned();
@@ -582,10 +593,14 @@ struct Marquage {
     dessins: usize,
     images: usize,
     mcids: HashSet<i64>,
+    /// Les polices qui affichent du texte visible (par l'adresse de leur dictionnaire) : une
+    /// police qui ne sert qu'à du texte invisible (celui d'un scan reconnu) n'a pas à être
+    /// incorporée.
+    polices_visibles: HashSet<usize>,
 }
 
 /// Les dictionnaires de ressources d'une page (les siens, puis ceux hérités).
-fn ressources_de_page(document: &Document, page: ObjectId) -> Vec<&Dictionary> {
+pub(crate) fn ressources_de_page(document: &Document, page: ObjectId) -> Vec<&Dictionary> {
     let Ok((propres, heritees)) = document.get_page_resources(page) else {
         return Vec::new();
     };
@@ -600,7 +615,7 @@ fn ressources_de_page(document: &Document, page: ObjectId) -> Vec<&Dictionary> {
 }
 
 /// Une entrée nommée d'une catégorie de ressources (XObject, Properties, Font…).
-fn ressource<'a>(
+pub(crate) fn ressource<'a>(
     document: &'a Document,
     ressources: &[&'a Dictionary],
     categorie: &[u8],
@@ -642,9 +657,32 @@ fn analyser(
     let Ok(contenu) = Content::decode(contenu) else {
         return;
     };
+    // La police et le mode de rendu du texte (3 et 7 : invisible), gardés par « q ».
+    let (mut police, mut rendu): (Option<Vec<u8>>, i64) = (None, 0);
+    let mut sauves: Vec<(Option<Vec<u8>>, i64)> = Vec::new();
     for operation in &contenu.operations {
         let couvert = pile.iter().any(|&couvre| couvre);
         match operation.operator.as_str() {
+            "q" => sauves.push((police.clone(), rendu)),
+            "Q" => {
+                if let Some((avant, rendu_avant)) = sauves.pop() {
+                    (police, rendu) = (avant, rendu_avant);
+                }
+            }
+            "Tf" => {
+                police = operation
+                    .operands
+                    .first()
+                    .and_then(|o| o.as_name().ok())
+                    .map(<[u8]>::to_vec)
+            }
+            "Tr" => {
+                rendu = operation
+                    .operands
+                    .first()
+                    .and_then(|o| o.as_i64().ok())
+                    .unwrap_or(0)
+            }
             "BDC" => {
                 let artefact =
                     operation.operands.first().and_then(|o| o.as_name().ok()) == Some(b"Artifact");
@@ -672,6 +710,18 @@ fn analyser(
             }
             "Tj" | "TJ" | "'" | "\"" | "S" | "s" | "f" | "F" | "f*" | "B" | "B*" | "b" | "b*"
             | "sh" | "BI" => {
+                if matches!(operation.operator.as_str(), "Tj" | "TJ" | "'" | "\"")
+                    && rendu != 3
+                    && rendu != 7
+                    && let Some(dict) = police
+                        .as_deref()
+                        .and_then(|nom_police| ressource(document, ressources, b"Font", nom_police))
+                        .and_then(|objet| dictionnaire(document, objet))
+                {
+                    marquage
+                        .polices_visibles
+                        .insert(dict as *const Dictionary as usize);
+                }
                 marquage.dessins += 1;
                 if operation.operator == "BI" {
                     marquage.images += 1;
@@ -744,7 +794,7 @@ fn analyser_forme(
 
 /// Les polices des pages (et des formulaires qu'elles dessinent) : nom, sait-elle dire quels
 /// caractères elle affiche, et la première page où elle sert.
-fn polices(document: &Document, pages: &[ObjectId]) -> Vec<(String, bool, usize)> {
+fn polices(document: &Document, pages: &[ObjectId]) -> Vec<(String, bool, bool, usize, usize)> {
     let mut vues: HashSet<ObjectId> = HashSet::new();
     let mut trouvees = Vec::new();
     for (rang, &page) in pages.iter().enumerate() {
@@ -768,7 +818,13 @@ fn polices(document: &Document, pages: &[ObjectId]) -> Vec<(String, bool, usize)
                         let nom_police = nom(document, police, b"BaseFont")
                             .map(|nom_police| String::from_utf8_lossy(nom_police).into_owned())
                             .unwrap_or_else(|| "?".into());
-                        trouvees.push((nom_police, police_codee(document, police), rang));
+                        trouvees.push((
+                            nom_police,
+                            police_codee(document, police),
+                            police_incorporee(document, police),
+                            rang,
+                            police as *const Dictionary as usize,
+                        ));
                     }
                 }
             }
@@ -801,6 +857,32 @@ fn polices(document: &Document, pages: &[ObjectId]) -> Vec<(String, bool, usize)
         }
     }
     trouvees
+}
+
+/// Le programme d'une police est-il dans le fichier (une police Type 3 dessine elle-même ses
+/// glyphes) ?
+fn police_incorporee(document: &Document, police: &Dictionary) -> bool {
+    let descripteur_a_un_programme = |police: &Dictionary| {
+        police
+            .get(b"FontDescriptor")
+            .ok()
+            .and_then(|objet| dictionnaire(document, objet))
+            .is_some_and(|descripteur| {
+                descripteur.has(b"FontFile")
+                    || descripteur.has(b"FontFile2")
+                    || descripteur.has(b"FontFile3")
+            })
+    };
+    match nom(document, police, b"Subtype") {
+        Some(b"Type3") => true,
+        Some(b"Type0") => police
+            .get(b"DescendantFonts")
+            .ok()
+            .and_then(|objet| liste(document, objet).first().copied())
+            .and_then(|objet| dictionnaire(document, objet))
+            .is_some_and(descripteur_a_un_programme),
+        _ => descripteur_a_un_programme(police),
+    }
 }
 
 /// Une police dit-elle quels caractères elle affiche : une table ToUnicode, un codage standard
@@ -861,8 +943,53 @@ fn annotations_de_page(
         .collect()
 }
 
+/// Les données des vidéos et des sons (MediaClip de sorte MCD), où qu'elles soient : leur
+/// description (Alt) et leur type (CT) sont-ils là ?
+pub(crate) fn medias(document: &Document) -> Vec<(bool, bool)> {
+    fn chercher(objet: &Object, trouves: &mut Vec<(bool, bool)>, profondeur: usize) {
+        if profondeur > 32 {
+            return;
+        }
+        match objet {
+            Object::Dictionary(dict) => {
+                let est = |cle: &[u8], valeur: &[u8]| {
+                    dict.get(cle).and_then(Object::as_name).ok() == Some(valeur)
+                };
+                if est(b"Type", b"MediaClip") && est(b"S", b"MCD") {
+                    let decrit = dict
+                        .get(b"Alt")
+                        .and_then(Object::as_array)
+                        .is_ok_and(|alt| !alt.is_empty());
+                    trouves.push((decrit, dict.has(b"CT")));
+                }
+                for (_, valeur) in dict.iter() {
+                    chercher(valeur, trouves, profondeur + 1);
+                }
+            }
+            Object::Array(elements) => {
+                for element in elements {
+                    chercher(element, trouves, profondeur + 1);
+                }
+            }
+            Object::Stream(flux) => chercher(
+                &Object::Dictionary(flux.dict.clone()),
+                trouves,
+                profondeur + 1,
+            ),
+            _ => {}
+        }
+    }
+    let mut trouves = Vec::new();
+    for objet in document.objects.values() {
+        if let Object::Dictionary(_) = objet {
+            chercher(objet, &mut trouves, 0);
+        }
+    }
+    trouves
+}
+
 /// Le titre des métadonnées XMP (dc:title).
-fn titre_xmp(xmp: &str) -> Option<String> {
+pub(crate) fn titre_xmp(xmp: &str) -> Option<String> {
     let debut = xmp.find("<dc:title")?;
     let reste = &xmp[debut..];
     let element = reste.find("<rdf:li")?;
@@ -873,7 +1000,7 @@ fn titre_xmp(xmp: &str) -> Option<String> {
 }
 
 /// Une langue écrite comme il faut (« fr », « fr-FR », « en-US »…).
-fn langue_valable(langue: &str) -> bool {
+pub(crate) fn langue_valable(langue: &str) -> bool {
     let mut morceaux = langue.split('-');
     let premier = morceaux.next().unwrap_or("");
     (2..=8).contains(&premier.len())
@@ -1173,13 +1300,35 @@ pub fn verifier(octets: Arc<Vec<u8>>, nom_fichier: &str) -> Result<Verification,
     ));
 
     let mut codage = Constat::default();
+    let mut incorporees = Constat::default();
     let polices = polices(&document, &pages);
-    for (nom_police, codee, page) in &polices {
+    let visibles: HashSet<usize> = marquages
+        .iter()
+        .flat_map(|marquage| marquage.polices_visibles.iter().copied())
+        .collect();
+    for (nom_police, codee, incorporee, page, cle) in &polices {
         if !codee {
             codage.noter(Some(*page), Some(nom_police.clone()));
         }
+        // Une police doit être dans le fichier dès qu'elle affiche du texte visible.
+        if !incorporee && visibles.contains(cle) {
+            incorporees.noter(Some(*page), Some(nom_police.clone()));
+        }
     }
     regles.push(codage.regle("codage", Categorie::Pages, !polices.is_empty()));
+    regles.push(incorporees.regle("polices", Categorie::Pages, !polices.is_empty()));
+
+    let medias = medias(&document);
+    let mut medias_decrits = Constat::default();
+    for (decrit, type_donne) in &medias {
+        if !decrit {
+            medias_decrits.noter(None, Some("Alt".into()));
+        }
+        if !type_donne {
+            medias_decrits.noter(None, Some("CT".into()));
+        }
+    }
+    regles.push(medias_decrits.regle("medias", Categorie::Pages, !medias.is_empty()));
 
     // ------------------------------------------------------------------ Les formulaires
     regles.push(widgets.regle("champsBalises", Categorie::Formulaires, a_des_widgets));
@@ -1669,6 +1818,7 @@ pub(crate) mod tests {
             "AcroForm" => dictionary! { "Fields" => vec![champ.into()] },
         });
         document.trailer.set("Root", catalogue);
+        crate::pdfa::incorporer_polices_standard(&mut document);
         Balise {
             document,
             page,
@@ -1713,8 +1863,8 @@ pub(crate) mod tests {
         for cle in ["ordreLecture", "contraste"] {
             assert_eq!(etat(&verification, cle), Etat::Manuel);
         }
-        // Ce qu'il n'a pas : pas de formule, une seule page, pas de chiffrement.
-        for cle in ["formules", "signets", "autorisation"] {
+        // Ce qu'il n'a pas : pas de formule, une seule page, pas de chiffrement, pas de vidéo.
+        for cle in ["formules", "signets", "autorisation", "medias"] {
             assert_eq!(etat(&verification, cle), Etat::SansObjet, "{cle}");
         }
         for cle in [
@@ -1739,13 +1889,14 @@ pub(crate) mod tests {
             "balisesConnues",
             "metadonnees",
             "annotationsDecrites",
+            "polices",
         ] {
             assert_eq!(etat(&verification, cle), Etat::Reussi, "{cle}");
         }
         // Chaque règle a sa catégorie, une seule fois.
         let cles: HashSet<&str> = verification.regles.iter().map(|regle| regle.cle).collect();
         assert_eq!(cles.len(), verification.regles.len());
-        assert_eq!(verification.regles.len(), 28);
+        assert_eq!(verification.regles.len(), 30);
     }
 
     #[test]
@@ -1754,7 +1905,18 @@ pub(crate) mod tests {
         assert!(!verification.balise);
         assert_eq!(
             echecs(&verification),
-            ["balise", "langue", "titre", "metadonnees", "contenuBalise"]
+            [
+                "balise",
+                "langue",
+                "titre",
+                "metadonnees",
+                "contenuBalise",
+                "polices"
+            ]
+        );
+        assert_eq!(
+            verification.regle("polices").unwrap().exemples,
+            ["Helvetica"]
         );
         assert_eq!(verification.regle("metadonnees").unwrap().exemples, ["XMP"]);
         let contenu = verification.regle("contenuBalise").unwrap();
