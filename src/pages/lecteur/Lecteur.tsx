@@ -85,6 +85,8 @@ import {
   type PlaceImage,
   type BilanReconnaissance,
   type SignaturePdf,
+  type Signet,
+  titresPdf,
 } from "../../coeur";
 import { echelleAjustee, hautAffiche, premiereDeRangee, rangees, tourner, transformation, versLaPage, type Disposition, type Rotation } from "../../donnees/affichage";
 import {
@@ -123,6 +125,7 @@ import { nomDeFichierSur } from "../../donnees/piecesJointes";
 import { initialesDe, remplissable, signable } from "../../donnees/formulaire";
 import { boutonSuivant, deplacer, depuisPropositions, nouveauChamp, premiereErreur } from "../../donnees/champsNeufs";
 import { nonPermises, signaturesDeLaPage } from "../../donnees/signatures";
+import { memesSignets, modifiables, signetsDesTitres, type CibleSignet, type SignetModifiable } from "../../donnees/signets";
 import { zoneDansCadre, type SignatureChoisie } from "../../donnees/signature";
 import { motsCouverts, occurrences, type Occurrence } from "../../donnees/recherche-texte";
 import { formaterTaille } from "../../donnees/tailles";
@@ -157,6 +160,8 @@ import { imagesDe, motsDe, oublierTextes, textesDe } from "./textes";
 import { useReconnaissance } from "../commun/reconnaissance";
 
 const t = textes.lecteur;
+/** Un PDF sans signets (la même liste à chaque rendu). */
+const AUCUN_SIGNET: Signet[] = [];
 
 /** Le panneau de gauche du lecteur : les pages, et ce que le PDF a en plus. */
 type Panneau = "pages" | "signets" | "pieces" | "calques";
@@ -718,6 +723,15 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
       lectureVoix.ouvrirPanneau(true);
       return;
     }
+    if (demande.sorte === "signets") {
+      // « Modifier les signets », cherché sur l'accueil : le mode Annoter, l'onglet des signets.
+      setCapturer(false);
+      setPreparer(false);
+      setAnnoter(true);
+      setVignettes(true);
+      setPanneau("signets");
+      return;
+    }
     if (demande.sorte === "formulaire") {
       // « Créer un formulaire » : le PDF s'ouvre en mode « Formulaire ».
       setAnnoter(false);
@@ -852,6 +866,47 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
     ajouterAnnotation({ id: nouvelId(), sorte: "statut", page: commentaire.page, cible: commentaire.id, etat, auteur, date: datePdf(new Date()) });
   }
   const modifierReponse = (reponse: ReponseIci, texte: string) => modifierAnnotation({ ...reponse, texte });
+
+  // Signets (1.5.0) : ceux du PDF, ou ceux que l'historique a laissés ; chaque changement est une
+  // étape de l'historique (annuler, rétablir), revenue à rien quand les signets redeviennent ceux du PDF.
+  const signetsLus = navigation?.signets ?? AUCUN_SIGNET;
+  const signetsOrigine = useMemo(() => modifiables(signetsLus), [signetsLus]);
+  const signetsActuels = useMemo(() => {
+    for (let rang = annotations.length - 1; rang >= 0; rang -= 1) {
+      const annotation = annotations[rang];
+      if (annotation.sorte === "signets") return annotation.signets;
+    }
+    return signetsOrigine;
+  }, [annotations, signetsOrigine]);
+  function modifierSignets(liste: SignetModifiable[]) {
+    changerHistorique((h) => {
+      const autres = h.present.filter((annotation) => annotation.sorte !== "signets");
+      return appliquer(h, memesSignets(liste, signetsLus) ? autres : [...autres, { id: nouvelId(), sorte: "signets", page: 0, signets: liste }]);
+    });
+  }
+  /** L'endroit affiché : la page lue, et la hauteur en haut de l'écran (sans elle, l'affichage pivoté). */
+  function endroitAffiche(): CibleSignet | null {
+    const { page, fraction } = positionLue.current;
+    const format = formats?.[page];
+    if (!format) return null;
+    return { page, y: rotation === 0 ? Math.round(fraction * format.hauteur * 10) / 10 : null };
+  }
+  /** Les titres du document, en signets ; un message s'il n'y en a pas. */
+  async function signetsDuDocument(): Promise<SignetModifiable[] | null> {
+    if (!chemin) return null;
+    try {
+      const titres = await titresPdf(chemin);
+      if (titres.length === 0) {
+        notifications.show({ color: "orange", message: t.signetsEdition.aucunTitre, autoClose: 7000 });
+        return null;
+      }
+      notifications.show({ color: "teal", message: t.signetsEdition.titresTrouves(titres.length), autoClose: 7000 });
+      return signetsDesTitres(titres);
+    } catch (e) {
+      signalerErreur(e);
+      return null;
+    }
+  }
 
   // Images du PDF (1.3.0) : lues (dans le PDF d'origine) quand l'outil s'ouvre ; chaque geste ajoute à
   // l'historique le nouvel état de l'image, que le cœur rejoue sur sa copie en mémoire.
@@ -1279,19 +1334,21 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
     const entiere: Annotation = { id: "recadrage", sorte: "imagePdf", page: recadrageImage.page, rang: recadrageImage.rang, ...etat, zone: etendue(cadreActuel(image, etat), etat), recadrage: null };
     return retouchesDe([...annotations, entiere], initiales, statutsInitiaux);
   }, [retouches, recadrageImage, imagesPdf, etatsImagesPdf, annotations, initiales, statutsInitiaux]);
+  // Les signets ne changent pas les pages : la copie en mémoire n'en a pas besoin (le PDF enregistré, si).
+  const retouchesDesPages = useMemo(() => ({ ...retouchesAffichees, signets: null }), [retouchesAffichees]);
   useEffect(() => {
     if (!chemin || !formats) return;
-    const cle = JSON.stringify(retouchesAffichees);
-    const vide = retouchesVides(retouchesAffichees);
+    const cle = JSON.stringify(retouchesDesPages);
+    const vide = retouchesVides(retouchesDesPages);
     const avant = retouchesEnvoyees.current[chemin];
     if (cle === avant || (avant === undefined && vide)) return;
     retouchesEnvoyees.current[chemin] = cle;
     const document = chemin;
-    retoucherLecture(document, retouchesAffichees).then(() => {
+    retoucherLecture(document, retouchesDesPages).then(() => {
       relire(document);
       setVersionImages((version) => version + 1);
     }, signalerErreur);
-  }, [chemin, formats, retouchesAffichees]);
+  }, [chemin, formats, retouchesDesPages]);
   // Le cadre qui montre un commentaire du PDF s'efface après deux clignotements.
   useEffect(() => {
     if (!repere) return;
@@ -1532,7 +1589,8 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
   /** Annotations et retouches de commentaires en cours (les champs remplis se comptent à part). */
   const nombreAnnotations = nombreDeModifications(annotations.filter((a) => a.sorte !== "champ" && !estChampNeuf(a)));
   const occurrenceActuelle = resultats && resultats.length > 0 ? resultats[actuel] : null;
-  const aSignets = (navigation?.signets.length ?? 0) > 0;
+  // En mode Annoter, l'onglet des signets est là même sans signets : pour en ajouter (1.5.0).
+  const aSignets = signetsActuels.length > 0 || (annoter && navigation !== null);
   // Le panneau de gauche : les pages, et ce que le PDF a en plus (signets, pièces jointes, calques).
   const panneaux: Panneau[] = [
     "pages",
@@ -2085,7 +2143,15 @@ export default function Lecteur({ chemin, actif, outils, onOutil, onChoisir, ouv
               />
             )}
             {panneauAffiche === "signets" && navigation ? (
-              <ColonneSignets signets={navigation.signets} courante={courante} onSuivre={suivreLien} />
+              <ColonneSignets
+                signets={signetsActuels}
+                courante={courante}
+                onSuivre={suivreLien}
+                modifiable={annoter}
+                onModifier={modifierSignets}
+                ici={endroitAffiche}
+                onTitres={signetsDuDocument}
+              />
             ) : panneauAffiche === "pieces" && navigation ? (
               <ColonnePiecesJointes
                 pieces={navigation.piecesJointes}

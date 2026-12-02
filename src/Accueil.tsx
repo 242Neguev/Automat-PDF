@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { CloseButton, Grid, Group, Paper, SimpleGrid, Stack, Text, TextInput, Title, UnstyledButton } from "@mantine/core";
-import { IconSearch, IconShieldCheck, IconUpload, IconVolume } from "@tabler/icons-react";
+import { IconBookmark, IconSearch, IconShieldCheck, IconUpload, IconVolume } from "@tabler/icons-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { nomDe } from "./donnees/chemins";
 import { ilYa, type DocumentRecent } from "./donnees/recents";
@@ -19,7 +19,10 @@ interface EntreeLecteur {
   lecteur: keyof typeof t.dansLeLecteur;
   icone: typeof IconVolume;
 }
-const DANS_LE_LECTEUR: EntreeLecteur[] = [{ lecteur: "voix", icone: IconVolume }];
+const DANS_LE_LECTEUR: EntreeLecteur[] = [
+  { lecteur: "voix", icone: IconVolume },
+  { lecteur: "signets", icone: IconBookmark },
+];
 const texteDeLEntree = (entree: EntreeLecteur | DefinitionOutil) => {
   if (!("lecteur" in entree)) return texteDe(entree);
   const { titre, description, motsCles } = t.dansLeLecteur[entree.lecteur];
@@ -159,10 +162,13 @@ export default function Accueil({ groupes, recents, onLire, onOutil, onFichiers 
     if (choisis) onFichiers(Array.isArray(choisis) ? choisis : [choisis]);
   }
 
-  /** Lire à voix haute : un PDF à choisir, ouvert dans le lecteur avec le panneau de la voix. */
-  async function lireAVoixHaute() {
+  /**
+   * Une entrée du lecteur : un PDF à choisir, ouvert dans le lecteur avec le panneau de la voix (lire
+   * à voix haute), ou en mode Annoter sur ses signets (modifier les signets, 1.5.0).
+   */
+  async function ouvrirDansLeLecteur(sorte: EntreeLecteur["lecteur"]) {
     const choisi = await open({ multiple: false, directory: false, filters: [{ name: textes.lecteur.filtre, extensions: ["pdf"] }] });
-    if (typeof choisi === "string") demanderLecture({ sorte: "voix", chemin: choisi });
+    if (typeof choisi === "string") demanderLecture({ sorte, chemin: choisi });
   }
 
   return (
@@ -230,7 +236,7 @@ export default function Accueil({ groupes, recents, onLire, onOutil, onFichiers 
         <SimpleGrid cols={{ base: 2, lg: 3 }} spacing="sm" verticalSpacing="sm">
           {trouves.map((trouve) =>
             "lecteur" in trouve ? (
-              <TuileLecteur key={trouve.lecteur} entree={trouve} onClick={() => void lireAVoixHaute()} />
+              <TuileLecteur key={trouve.lecteur} entree={trouve} onClick={() => void ouvrirDansLeLecteur(trouve.lecteur)} />
             ) : (
               <TuileOutil key={trouve.cle} definition={trouve} onClick={() => onOutil(trouve.cle)} />
             ),

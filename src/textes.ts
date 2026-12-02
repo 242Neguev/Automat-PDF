@@ -101,6 +101,12 @@ export const textes = {
         description: "Écouter un PDF, lu par la voix de l'ordinateur, dans le lecteur",
         motsCles: "lire voix haute écouter entendre audio parler oral lecture vocale synthèse vocale narrateur malvoyant dyslexie accessibilité",
       },
+      /** Modifier les signets (1.5.0) : le PDF s'ouvre en mode Annoter, sur ses signets. */
+      signets: {
+        titre: "Modifier les signets",
+        description: "Ajouter, renommer, ranger les signets d'un PDF, dans le lecteur",
+        motsCles: "signet signets sommaire table des matières marque-page marque-pages favori favoris chapitre chapitres plan titres navigation ajouter créer modifier renommer ranger organiser supprimer",
+      },
     },
   },
   lecteur: {
@@ -209,6 +215,30 @@ export const textes = {
     pagesVignettes: "Pages",
     signets: "Signets",
     signetsAide: "Le sommaire du PDF : un clic mène à la page",
+    /** Modifier les signets, en mode Annoter (1.5.0). */
+    signetsEdition: {
+      aucun: "Ce PDF n'a pas de signets.",
+      aucunAide: "Ajoutez-en un vers l'endroit affiché, ou laissez Automat-PDF les créer d'après les titres du document.",
+      ajouter: "Ajouter un signet",
+      ajouterAide: "Un signet vers l'endroit affiché, après le signet choisi",
+      nouveau: "Nouveau signet",
+      titres: "D'après les titres",
+      titresAide: "Créer les signets d'après les titres du document (leur taille, le gras)",
+      remplacer: (n: number) => `Remplacer ${n > 1 ? `les ${n} signets` : "le signet"} par les titres du document ?`,
+      remplacerOui: "Remplacer",
+      annuler: "Annuler",
+      aucunTitre: "Aucun titre trouvé dans ce PDF : ajoutez les signets un à un.",
+      titresTrouves: (n: number) => `${n} signet${n > 1 ? "s" : ""} créé${n > 1 ? "s" : ""} d'après les titres : relisez-les.`,
+      renommer: "Renommer",
+      mener: "Mener ici : à l'endroit affiché",
+      monter: "Monter",
+      descendre: "Descendre",
+      retrait: "En retrait : sous le signet d'avant",
+      desindenter: "Remonter d'un niveau",
+      supprimer: "Supprimer, avec ses sous-signets",
+      titreChamp: "Titre du signet",
+      aide: "Double-clic pour renommer. Les signets changés s'enregistrent avec « Enregistrer le PDF annoté… ».",
+    },
     /** Panneau des pièces jointes du PDF (0.10.0). */
     piecesJointes: {
       onglet: "Pièces jointes",

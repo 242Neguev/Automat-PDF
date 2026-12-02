@@ -128,6 +128,8 @@ const OUTIL_DE: Record<Annotation["sorte"], OutilAnnotation> = {
   imagePdf: "imagesPdf",
   // Champ à créer : posé par le mode « Formulaire », jamais par un outil d'annotation.
   nouveauChamp: "selection",
+  // Signets (1.5.0) : modifiés dans le panneau des signets, jamais montrés comme une annotation.
+  signets: "selection",
 };
 
 /** L'icône d'une annotation (celle de son outil, ou de sa forme), pour la liste des commentaires. */
@@ -454,6 +456,7 @@ function decaler(annotation: Annotation, dx: number, dy: number): Annotation {
     case "reponse":
     case "statut":
     case "imagePdf":
+    case "signets":
       return annotation;
     default:
       return { ...annotation, x: annotation.x + dx, y: annotation.y + dy };
@@ -963,6 +966,7 @@ export function CoucheAnnotations(props: PropsCouche) {
       case "reponse":
       case "statut":
       case "imagePdf":
+      case "signets":
       case "nouveauChamp":
         return null;
     }

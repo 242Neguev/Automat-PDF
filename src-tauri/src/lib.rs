@@ -73,7 +73,9 @@ mod securite;
 mod services;
 mod signatures;
 mod signer;
+mod signets;
 mod texte;
+mod titres;
 mod volume;
 mod xlsx;
 
@@ -294,6 +296,7 @@ pub fn run() {
             commandes::signatures_pdf,
             commandes::version_signee,
             commandes::retoucher_lecture,
+            commandes::titres_pdf,
             commandes::lire_signatures,
             commandes::enregistrer_signatures,
             commandes::imprimer_pdf,

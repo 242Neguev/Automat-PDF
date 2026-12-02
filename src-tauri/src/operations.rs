@@ -38,7 +38,9 @@ use crate::pieces_jointes;
 use crate::rendu::{self, FormatImage, FormatPage};
 use crate::securite::{self, OptionsProtection};
 use crate::signatures::{self, SignaturePdf};
+use crate::signets;
 use crate::texte;
+use crate::titres;
 
 /// Logiciel de messagerie de l'ordinateur, piloté pour préparer ou envoyer les messages : Outlook
 /// (version classique) sous Windows, Mail sous macOS.
@@ -622,6 +624,9 @@ pub fn annoter_pdf(
         commentaires::retoucher(&mut document, retouches);
         formulaires::remplir(&mut document, &retouches.champs)?;
         images_edition::appliquer(&mut document, &retouches.images, image_de_remplacement)?;
+        if let Some(signets) = &retouches.signets {
+            signets::reecrire(&mut document, signets)?;
+        }
     }
     // Un champ de signature où l'on a signé à la main ne demande plus de signature.
     let signatures: Vec<(usize, [f64; 4])> = annotations
@@ -1174,8 +1179,17 @@ pub fn retoucher_lecture(chemin: &str, retouches: &Retouches) -> Result<(), Erre
         commentaires::retoucher(&mut document, retouches);
         formulaires::remplir(&mut document, &retouches.champs)?;
         images_edition::appliquer(&mut document, &retouches.images, image_de_remplacement)?;
+        if let Some(signets) = &retouches.signets {
+            signets::reecrire(&mut document, signets)?;
+        }
         pdf::ecrire(document).map(Some)
     })
+}
+
+/// Les titres du PDF ouvert dans le lecteur (texte reconnu compris), pour en faire des signets
+/// (1.5.0) ; rien n'est écrit dans le PDF.
+pub fn titres_pdf(chemin: &str) -> Result<Vec<titres::TitreTrouve>, Erreur> {
+    titres::trouver(memoire::pdf(chemin)?, &nom_de(chemin))
 }
 
 /// Ouvre le lien d'un PDF (page web, e-mail), après l'accord de l'utilisateur dans le lecteur.

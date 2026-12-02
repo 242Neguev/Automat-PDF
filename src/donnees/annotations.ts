@@ -2,6 +2,7 @@
 // en points de la page affichée depuis son coin en haut à gauche, comme les mots du cœur. Elles
 // restent dans l'interface (annuler et rétablir faciles) jusqu'à l'enregistrement d'un nouveau PDF.
 import type { EtatRevue, RetoucheImagePdf, RetouchesPdf } from "../coeur";
+import { versLeCoeur as signetsVersLeCoeur, type SignetModifiable } from "./signets";
 
 export type Teinte = "jaune" | "vert" | "rose" | "bleu" | "noir" | "rouge" | "marine";
 export const TEINTES_SURLIGNEUR: Teinte[] = ["jaune", "vert", "rose", "bleu"];
@@ -172,14 +173,16 @@ export type Annotation =
   /** Signature ou initiales dessinées (0.7.0), posées dans la zone. */
   | { id: string; sorte: "signature"; page: number; zone: Zone; trace: Trace; teinte: Teinte; initiales: boolean }
   /** Champ de formulaire à créer (1.0.0), à sa place sur la page. */
-  | { id: string; sorte: "nouveauChamp"; page: number; zone: Zone; champ: ReglagesChamp };
+  | { id: string; sorte: "nouveauChamp"; page: number; zone: Zone; champ: ReglagesChamp }
+  /** Les signets du PDF, tels qu'on les a laissés (1.5.0) : le dernier état, une seule fois dans l'historique. */
+  | { id: string; sorte: "signets"; page: number; signets: SignetModifiable[] };
 
 /** Un champ à créer (1.0.0). */
 export type ChampNeuf = Annotation & { sorte: "nouveauChamp" };
 export const estChampNeuf = (annotation: Annotation): annotation is ChampNeuf => annotation.sorte === "nouveauChamp";
 
 /** Une retouche du PDF lui-même : une étape de l'historique, que le cœur applique à sa copie en mémoire. */
-type SorteRetouche = "suppression" | "retouche" | "champ" | "reponse" | "statut" | "imagePdf";
+type SorteRetouche = "suppression" | "retouche" | "champ" | "reponse" | "statut" | "imagePdf" | "signets";
 
 /**
  * Les retouches du PDF lui-même (ses commentaires supprimés ou changés, ses champs remplis, les
@@ -191,7 +194,8 @@ export const estRetouche = (annotation: Annotation): annotation is Annotation & 
   annotation.sorte === "champ" ||
   annotation.sorte === "reponse" ||
   annotation.sorte === "statut" ||
-  annotation.sorte === "imagePdf";
+  annotation.sorte === "imagePdf" ||
+  annotation.sorte === "signets";
 
 /** Ce que le cœur reçoit : les annotations sans leur identifiant (ni l'ancien texte d'une
  * correction), en laissant de côté les vides. Une correction vide efface le mot. */
@@ -501,6 +505,7 @@ export function zoneDe(annotation: Annotation): Zone {
     case "champ":
     case "reponse":
     case "statut":
+    case "signets":
       return { x: 0, y: 0, largeur: 0, hauteur: 0 };
     case "imagePdf":
       return annotation.zone ?? { x: 0, y: 0, largeur: 0, hauteur: 0 };
@@ -550,11 +555,13 @@ export function retouchesDe(annotations: Annotation[], initiales: Record<string,
   const reponses: RetouchesPdf["reponses"] = [];
   const statuts = new Map<string, { etat: EtatRevue; auteur: string; date: string }>();
   const images = new Map<string, RetouchesPdf["images"][number]>();
+  let signets: RetouchesPdf["signets"] = null;
   for (const annotation of annotations) {
     if (annotation.sorte === "suppression") supprimes.add(annotation.cible);
     else if (annotation.sorte === "retouche") textes.set(annotation.cible, annotation.texte);
     else if (annotation.sorte === "reponse") reponses.push({ cible: annotation.cible, texte: annotation.texte, auteur: annotation.auteur, date: annotation.date });
     else if (annotation.sorte === "statut") statuts.set(annotation.cible, { etat: annotation.etat, auteur: annotation.auteur, date: annotation.date });
+    else if (annotation.sorte === "signets") signets = signetsVersLeCoeur(annotation.signets);
     else if (annotation.sorte === "imagePdf") {
       // Toujours dans le même ordre : deux historiques équivalents donnent les mêmes retouches.
       const { page, rang, supprimee, zone, remplacement, rotation, miroir, recadrage } = annotation;
@@ -576,6 +583,8 @@ export function retouchesDe(annotations: Annotation[], initiales: Record<string,
     images: [...images.values()]
       .filter((image) => image.supprimee || image.zone !== null || image.remplacement !== null || image.rotation !== 0 || image.miroir || image.recadrage !== null)
       .sort((a, b) => a.page - b.page || a.rang - b.rang),
+    // Les signets laissés par le lecteur (1.5.0) : tout le sommaire, réécrit par le cœur.
+    signets,
   };
 }
 
@@ -586,7 +595,8 @@ export const retouchesVides = (retouches: RetouchesPdf) =>
   retouches.champs.length === 0 &&
   retouches.reponses.length === 0 &&
   retouches.statuts.length === 0 &&
-  retouches.images.length === 0;
+  retouches.images.length === 0 &&
+  retouches.signets === null;
 
 /**
  * Nombre de changements en cours d'un document : les annotations posées, plus chaque commentaire
@@ -600,6 +610,7 @@ export function nombreDeModifications(annotations: Annotation[]): number {
     else if (annotation.sorte === "suppression" || annotation.sorte === "retouche") cibles.add(`commentaire:${annotation.cible}`);
     else if (annotation.sorte === "statut") cibles.add(`statut:${annotation.cible}`);
     else if (annotation.sorte === "imagePdf") cibles.add(`image:${annotation.page}:${annotation.rang}`);
+    else if (annotation.sorte === "signets") cibles.add("signets");
     else posees += 1;
   }
   return posees + cibles.size;

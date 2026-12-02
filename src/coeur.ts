@@ -576,7 +576,30 @@ export interface RetouchesPdf {
   statuts: { cible: string; etat: EtatRevue; auteur: string; date: string }[];
   /** Images de la page déplacées, remplacées, supprimées, recadrées ou pivotées (1.3.0) : le dernier état de chacune. */
   images: RetoucheImagePdf[];
+  /** Les signets du PDF, tels que le lecteur les a laissés (1.5.0) ; null : ceux du PDF. */
+  signets: SignetEdite[] | null;
 }
+
+/** Un signet tel que le lecteur l'a laissé (1.5.0) ; `origine` : son rang parmi les signets du PDF d'origine. */
+export interface SignetEdite {
+  titre: string;
+  niveau: number;
+  destination: DestinationPdf | null;
+  adresse: string | null;
+  ouvert: boolean;
+  origine: number | null;
+}
+
+/** Un titre du document (1.5.0) : sa page, et la hauteur où il commence ; de quoi en faire un signet. */
+export interface TitreTrouve {
+  titre: string;
+  niveau: number;
+  page: number;
+  y: number;
+}
+
+/** Les titres du PDF ouvert (texte reconnu compris) ; rien n'est écrit dans le PDF. */
+export const titresPdf = (chemin: string) => invoke<TitreTrouve[]>("titres_pdf", { chemin });
 
 /** Des quarts de tour dans le sens des aiguilles d'une montre. */
 export type Quart = 0 | 90 | 180 | 270;

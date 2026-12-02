@@ -503,6 +503,12 @@ pub async fn retoucher_lecture(chemin: String, retouches: Retouches) -> Result<(
     en_arriere_plan(move || operations::retoucher_lecture(&chemin, &retouches)).await
 }
 
+/// Les titres d'un PDF, pour en faire des signets (1.5.0) ; rien n'est écrit dans le PDF.
+#[tauri::command]
+pub async fn titres_pdf(chemin: String) -> Result<Vec<crate::titres::TitreTrouve>, Erreur> {
+    en_arriere_plan(move || operations::titres_pdf(&chemin)).await
+}
+
 /// Signets, liens, pièces jointes et calques d'un PDF, pour le lecteur.
 #[tauri::command]
 pub async fn navigation_pdf(chemin: String) -> Result<Navigation, Erreur> {

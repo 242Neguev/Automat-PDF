@@ -224,8 +224,9 @@ describe("commentaires : souligner, barrer, formes, dessin, tampons", () => {
       reponses: [{ cible: "12 0", texte: "Merci", auteur: "J", date: "D:20261201121500Z" }],
       statuts: [{ cible: "12 0", etat: "Accepted", auteur: "J", date: "D:20261201121500Z" }],
       images: [],
+      signets: null,
     });
-    expect(retouchesDe([])).toEqual({ supprimes: [], textes: [], champs: [], reponses: [], statuts: [], images: [] });
+    expect(retouchesDe([])).toEqual({ supprimes: [], textes: [], champs: [], reponses: [], statuts: [], images: [], signets: null });
     expect(retouchesVides(retouchesDe([]))).toBe(true);
     expect(retouchesVides(retouchesDe(annotations))).toBe(false);
     expect(pourLeCoeur(annotations).map((a) => a.sorte)).toEqual(["note"]);
@@ -282,5 +283,20 @@ describe("commentaires : souligner, barrer, formes, dessin, tampons", () => {
   it("retrouve la zone de chaque annotation", () => {
     expect(zoneDe({ id: "a", sorte: "forme", page: 0, forme: "ligne", debut: { x: 50, y: 80 }, fin: { x: 10, y: 20 }, teinte: "noir", epaisseur: 1 })).toEqual({ x: 10, y: 20, largeur: 40, hauteur: 60 });
     expect(zoneDe({ id: "b", sorte: "dessin", page: 0, points: [{ x: 5, y: 9 }, { x: 1, y: 3 }, { x: 4, y: 12 }], teinte: "noir", epaisseur: 1 })).toEqual({ x: 1, y: 3, largeur: 4, hauteur: 9 });
+  });
+
+  it("garde le dernier état des signets, compté une fois (1.5.0)", () => {
+    const signet = (cle: string, titre: string, origine: number | null) => ({ cle, titre, niveau: 0, destination: { page: 0, y: null }, adresse: null, ouvert: false, origine });
+    const annotations: Annotation[] = [
+      { id: "a", sorte: "note", page: 0, x: 10, y: 10, texte: "Vu" },
+      { id: "s", sorte: "signets", page: 0, signets: [signet("o0", "Introduction", 0), signet("n1", "Nouveau", null)] },
+    ];
+    expect(retouchesDe(annotations).signets).toEqual([
+      { titre: "Introduction", niveau: 0, destination: { page: 0, y: null }, adresse: null, ouvert: false, origine: 0 },
+      { titre: "Nouveau", niveau: 0, destination: { page: 0, y: null }, adresse: null, ouvert: false, origine: null },
+    ]);
+    expect(retouchesVides(retouchesDe(annotations))).toBe(false);
+    expect(nombreDeModifications(annotations)).toBe(2);
+    expect(pourLeCoeur(annotations).map((x) => x.sorte)).toEqual(["note"]);
   });
 });

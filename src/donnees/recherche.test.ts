@@ -158,4 +158,19 @@ describe("recherche d'une tâche", () => {
     expect(avecLeLecteur("signer")).toEqual(["signature", "certificat"]);
     expect(avecLeLecteur("reconnaître le texte")).toEqual(trouver("reconnaître le texte"));
   });
+
+  it("mène aussi à « Modifier les signets » (1.5.0)", () => {
+    const { voix, signets } = textes.accueil.dansLeLecteur;
+    const entree = (cle: string, e: { titre: string; description: string; motsCles: string }) => ({ cle, texte: `${e.titre} · ${e.description} · ${e.motsCles}` });
+    const elements = [...OUTILS.map((cle) => ({ cle: cle as string, texte: texte(cle) })), entree("voix", voix), entree("signets", signets)];
+    const avecLeLecteur = (recherche: string) => chercher(recherche, elements, (e) => e.texte)?.map((e) => e.cle);
+    expect(avecLeLecteur("modifier les signets")).toEqual(["signets"]);
+    expect(avecLeLecteur("ajouter un signet")).toEqual(["signets"]);
+    expect(avecLeLecteur("table des matières")).toEqual(["signets"]);
+    expect(avecLeLecteur("sommaire du pdf")).toEqual(["signets"]);
+    expect(avecLeLecteur("signets du pdf")).toEqual(["signets"]);
+    // « signer » mène toujours aux signatures ; « modifier un pdf », aux mêmes tâches, et aux signets.
+    expect(avecLeLecteur("signer")).toEqual(["signature", "certificat"]);
+    expect(avecLeLecteur("modifier un pdf")).toEqual([...(trouver("modifier un pdf") ?? []), "signets"]);
+  });
 });

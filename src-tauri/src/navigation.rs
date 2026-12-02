@@ -8,23 +8,23 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::calques::{self, Calques};
 use crate::geometrie::{Cadre, boite, rectangle, resoudre};
 use crate::pieces_jointes::{self, PieceJointe};
 
 /// Signets lus au plus (le sommaire d'un livre en compte quelques centaines).
-const SIGNETS_MAX: usize = 5000;
+pub(crate) const SIGNETS_MAX: usize = 5000;
 /// Profondeur des signets et des arbres de noms au plus : un PDF piégé ne fait pas boucler.
-const PROFONDEUR_MAX: usize = 32;
+pub(crate) const PROFONDEUR_MAX: usize = 32;
 /// Liens d'une page au plus.
 const LIENS_MAX: usize = 1000;
 /// Longueur d'un titre de signet au plus, en caractères.
 const TITRE_MAX: usize = 300;
 
 /// Où mène un signet ou un lien interne.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Destination {
     /// Page visée (0 : la première).
     pub page: usize,
@@ -135,6 +135,12 @@ pub fn navigation(document: &Document) -> Navigation {
     }
 }
 
+/// Les signets du document, chacun avec son objet, dans l'ordre du lecteur (1.5.0) : de quoi
+/// réécrire le sommaire en gardant ce qui ne change pas (`signets.rs`).
+pub(crate) fn signets_et_objets(document: &Document) -> Vec<(ObjectId, Signet)> {
+    Lecteur::new(document).signets_et_objets()
+}
+
 struct Lecteur<'a> {
     document: &'a Document,
     /// Rang de chaque page, d'après son objet.
@@ -175,6 +181,14 @@ impl<'a> Lecteur<'a> {
     }
 
     fn signets(&self) -> Vec<Signet> {
+        self.signets_et_objets()
+            .into_iter()
+            .map(|(_, signet)| signet)
+            .collect()
+    }
+
+    /// Les signets, chacun avec son objet dans le PDF, dans l'ordre où le lecteur les montre.
+    fn signets_et_objets(&self) -> Vec<(ObjectId, Signet)> {
         let mut signets = Vec::new();
         let Ok(catalogue) = self.document.catalog() else {
             return signets;
@@ -195,7 +209,7 @@ impl<'a> Lecteur<'a> {
         premier: Option<ObjectId>,
         niveau: usize,
         vus: &mut HashSet<ObjectId>,
-        signets: &mut Vec<Signet>,
+        signets: &mut Vec<(ObjectId, Signet)>,
     ) {
         let mut courant = premier;
         while let Some(id) = courant {
@@ -219,13 +233,16 @@ impl<'a> Lecteur<'a> {
                 .map(|o| resoudre(self.document, o))
                 .and_then(|o| o.as_i64().ok())
                 .is_some_and(|n| n > 0);
-            signets.push(Signet {
-                titre,
-                niveau,
-                destination,
-                adresse,
-                ouvert,
-            });
+            signets.push((
+                id,
+                Signet {
+                    titre,
+                    niveau,
+                    destination,
+                    adresse,
+                    ouvert,
+                },
+            ));
             self.parcourir(reference(element, b"First"), niveau + 1, vus, signets);
             courant = reference(element, b"Next");
         }
@@ -405,7 +422,7 @@ fn arbre_de_noms<'a>(
 }
 
 /// Titre d'un signet sur une ligne, sans caractères de contrôle, de longueur raisonnable.
-fn propre(titre: &str) -> String {
+pub(crate) fn propre(titre: &str) -> String {
     let une_ligne: String = titre
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
@@ -420,7 +437,7 @@ fn propre(titre: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::essais::{pdf_avec_lien, pdf_herite};
     use lopdf::{StringFormat, dictionary};
@@ -428,7 +445,7 @@ mod tests {
     /// Trois pages ; signets : « Introduction » (page 1, à 100 pt du haut) et son sous-signet en
     /// UTF-16 vers une destination nommée (page 2) ; « Annexe » par une action vers un nom de
     /// l'arbre (page 3, à 400 pt du haut) ; « Site » vers une page web ; « Script », refusé.
-    fn pdf_avec_signets() -> Vec<u8> {
+    pub(crate) fn pdf_avec_signets() -> Vec<u8> {
         let mut document = Document::load_mem(&pdf_herite(3, "Page")).unwrap();
         let pages = document.get_pages();
         let (p1, p2, p3) = (pages[&1], pages[&2], pages[&3]);

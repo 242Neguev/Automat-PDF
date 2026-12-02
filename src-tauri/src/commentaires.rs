@@ -117,6 +117,9 @@ pub struct Retouches {
     /// Images de la page déplacées, agrandies, remplacées ou supprimées (1.3.0), une par image.
     #[serde(default)]
     pub images: Vec<crate::images_edition::RetoucheImage>,
+    /// Les signets du PDF, tels que le lecteur les a laissés (1.5.0) ; aucun : ceux du PDF.
+    #[serde(default)]
+    pub signets: Option<Vec<crate::signets::SignetEdite>>,
 }
 
 /// Une réponse à un commentaire du PDF.
@@ -151,6 +154,7 @@ impl Retouches {
             && self.reponses.is_empty()
             && self.statuts.is_empty()
             && self.images.is_empty()
+            && self.signets.is_none()
     }
 }
 
