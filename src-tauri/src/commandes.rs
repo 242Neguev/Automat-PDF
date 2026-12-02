@@ -614,6 +614,19 @@ pub async fn poids_pdf(chemin: String) -> Result<crate::poids::Poids, Erreur> {
     en_arriere_plan(move || operations::poids_pdf(&chemin)).await
 }
 
+/// Vérifier l'accessibilité (1.6.0) : ce qui manque au PDF pour un lecteur d'écran, règle par
+/// règle. Rien n'est modifié.
+#[tauri::command]
+pub async fn verifier_accessibilite(
+    chemin: String,
+) -> Result<crate::accessibilite::Verification, Erreur> {
+    en_arriere_plan(move || {
+        let octets = crate::memoire::pdf(&chemin)?;
+        crate::accessibilite::verifier(octets, &operations::nom_de(&chemin))
+    })
+    .await
+}
+
 /// Traitement par lot : compresse chaque PDF dans `dossier`. L'avancement est annoncé par
 /// l'événement `progression-conversion` (PDF faits, PDF en tout), comme pour les conversions.
 #[tauri::command]

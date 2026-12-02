@@ -853,6 +853,14 @@ export const textes = {
       sousTitre: "Alléger un PDF pour l'envoyer par e-mail ou par WhatsApp : images réduites, objets en double retirés. Voir ce qui pèse, régler la résolution et ce qu'il faut retirer.",
       motsCles: "compresser compression réduire alléger léger lourd taille poids gros whatsapp mail envoyer optimiser optimiseur, ce qui pèse, pourquoi si lourd, résolution des images, qualité des images, ppp dpi",
     },
+    accessibilite: {
+      titre: "Accessibilité",
+      description: "Lisible par un lecteur d'écran ?",
+      sousTitre:
+        "Vérifier qu'un PDF se lit avec un lecteur d'écran (personnes aveugles ou malvoyantes) et se parcourt au clavier : balises, langue, titre, images décrites, tableaux, listes, titres. Rien n'est modifié.",
+      motsCles:
+        "accessibilité accessible lecteur d'écran malvoyant malvoyants aveugle aveugles non-voyant handicap handicapés vérifier vérification contrôle conformité pdf/ua ua balises balisage balisé texte de remplacement alternatif alt rgaa wcag section 508, est-ce que mon pdf est accessible, vérifier l'accessibilité",
+    },
     enchainer: {
       titre: "Enchaîner des outils",
       description: "Plusieurs outils d'un coup, en ordre",
@@ -2195,6 +2203,198 @@ export const textes = {
         vide: (balise: string, n: number, _secondaire: boolean) => `${n} personne${n > 1 ? "s" : ""} sans « ${balise} »`,
       },
     },
+  },
+  accessibilite: {
+    choisir: "Choisir le PDF…",
+    autre: "Choisir un autre PDF…",
+    lecture: "Vérification de l'accessibilité…",
+    pages: (n: number) => `${n} page${n > 1 ? "s" : ""}`,
+    resume: {
+      aCorriger: (n: number) => (n > 1 ? `${n} règles à corriger` : "Une règle à corriger"),
+      aucun: "Aucun problème trouvé par la vérification",
+      manuels: (n: number) => (n > 1 ? `et ${n} points à vérifier vous-même` : "et un point à vérifier vous-même"),
+      reussies: (n: number) => (n === 0 ? "" : `${n} règle${n > 1 ? "s" : ""} respectée${n > 1 ? "s" : ""}.`),
+      explication:
+        "Un PDF accessible se lit avec un lecteur d'écran, qui suit ses balises (titres, paragraphes, listes, tableaux, images décrites), et se parcourt au clavier. La vérification suit la norme PDF/UA ; elle ne modifie pas le PDF.",
+    },
+    nonBalise:
+      "Ce PDF n'est pas balisé : un lecteur d'écran n'y trouve ni titres, ni listes, ni tableaux, ni descriptions d'images. Le plus sûr est de le refaire depuis son document d'origine en gardant les balises : dans Word, « Enregistrer sous », PDF, Options, case « Balises de structure du document pour l'accessibilité » ; dans LibreOffice, « Exporter au format PDF », case « PDF balisé ».",
+    categories: {
+      document: "Le document",
+      pages: "Le contenu des pages",
+      formulaires: "Les formulaires",
+      textesDeRemplacement: "Les textes de remplacement",
+      tableaux: "Les tableaux",
+      listes: "Les listes",
+      titres: "Les titres",
+    },
+    etats: { reussi: "Respectée", echec: "À corriger", manuel: "À vérifier vous-même", sansObjet: "Sans objet" },
+    montrerSansObjet: (n: number) => `Montrer aussi les règles sans objet (${n})`,
+    pagesConcernees: (pages: string) => `Pages : ${pages}`,
+    pageConcernee: (page: string) => `Page ${page}`,
+    exemples: (exemples: string) => `Par exemple : ${exemples}`,
+    nombre: (n: number) => `${n} élément${n > 1 ? "s" : ""} en défaut.`,
+    corriger: "Pour corriger",
+    commentVerifier: "Comment vérifier",
+    a: " à ",
+    regles: {
+      autorisation: {
+        titre: "Lecteurs d'écran permis",
+        aide: "Protégé, le PDF laisse quand même les lecteurs d'écran lire son texte.",
+        corriger: "Retirez sa protection (outil Mot de passe, si vous connaissez le mot de passe), puis protégez-le à nouveau avec Automat-PDF : il laisse toujours les lecteurs d'écran le lire.",
+      },
+      pagesEnImage: {
+        titre: "Du vrai texte sur chaque page",
+        aide: "Chaque page a du vrai texte, pas seulement l'image d'un scan.",
+        corriger: "Reconnaissez le texte des pages numérisées (outil Reconnaître le texte). Une photo ou un dessin seul sur une page doit être décrit par un texte de remplacement.",
+      },
+      balise: {
+        titre: "PDF balisé",
+        aide: "Les balises disent ce qu'est chaque partie (titre, paragraphe, liste, tableau, image) : c'est ce que suit un lecteur d'écran.",
+        corriger: "Refaites le PDF depuis son document d'origine en gardant les balises (dans Word : Options de l'enregistrement en PDF ; dans LibreOffice : « PDF balisé »).",
+      },
+      balisesConnues: {
+        titre: "Balises connues",
+        aide: "Chaque balise est d'un type que connaissent les lecteurs d'écran, ou y est ramenée.",
+        corriger: "Le logiciel qui a fait le PDF a inventé ces balises sans dire à quoi elles correspondent : refaites le PDF depuis son document d'origine.",
+      },
+      ordreLecture: {
+        titre: "Ordre de lecture",
+        aide: "Le texte se lit dans le bon ordre : colonnes, encadrés, légendes des images.",
+        corriger: "Écoutez le PDF avec un lecteur d'écran (le Narrateur de Windows, NVDA, VoiceOver sur Mac) : chaque page doit se lire dans l'ordre où on la lit des yeux.",
+      },
+      langue: {
+        titre: "Langue du document",
+        aide: "La langue est indiquée : le lecteur d'écran prend la bonne voix et la bonne prononciation.",
+        corriger: "Indiquez la langue dans le document d'origine (dans Word : Révision, Langue), puis refaites le PDF.",
+      },
+      titre: {
+        titre: "Titre du document",
+        aide: "Le PDF a un titre, que les lecteurs de PDF montrent à la place du nom du fichier.",
+        corriger: "Donnez un titre au document d'origine (dans Word : Fichier, Informations, Propriétés, Titre), puis refaites le PDF.",
+      },
+      metadonnees: {
+        titre: "Métadonnées",
+        aide: "Le PDF a des métadonnées XMP, avec son titre : les outils d'accessibilité les lisent.",
+        corriger: "Refaites le PDF avec un logiciel qui écrit les métadonnées (Word, LibreOffice), après avoir donné un titre au document.",
+      },
+      signets: {
+        titre: "Signets d'un long document",
+        aide: "Un document de plus de 20 pages a des signets pour s'y retrouver.",
+        corriger: "Ajoutez des signets : dans le lecteur, mode Annoter, onglet Signets, « Créer d'après les titres ».",
+      },
+      contraste: {
+        titre: "Contraste des couleurs",
+        aide: "Le texte se distingue bien de son fond.",
+        corriger: "Regardez les pages : un texte gris clair sur fond blanc, ou un texte posé sur une photo, se lit mal.",
+      },
+      contenuBalise: {
+        titre: "Tout le contenu balisé",
+        aide: "Tout ce qui est sur les pages est balisé, ou marqué comme décoration (filets, fonds, en-têtes répétés) pour être sauté.",
+        corriger: "Refaites le PDF depuis son document d'origine en gardant les balises. Un texte ou un tampon ajouté après coup n'est pas balisé.",
+      },
+      annotationsBalisees: {
+        titre: "Commentaires et liens balisés",
+        aide: "Chaque commentaire, chaque lien a sa place dans les balises.",
+        corriger: "Refaites le PDF depuis son document d'origine : ses liens y seront balisés.",
+      },
+      annotationsDecrites: {
+        titre: "Liens et commentaires décrits",
+        aide: "Chaque lien a une description, que le lecteur d'écran annonce (« Écrire au service RH ») ; chaque commentaire a son texte.",
+        corriger: "Refaites le PDF depuis son document d'origine avec un logiciel qui décrit les liens (Word, LibreOffice), ou donnez un texte à chaque commentaire.",
+      },
+      ordreTabulation: {
+        titre: "Ordre de tabulation",
+        aide: "Sur les pages qui ont des liens, des commentaires ou des champs, la touche Tab les parcourt dans l'ordre des balises.",
+        corriger: "Refaites le PDF depuis son document d'origine en gardant les balises.",
+      },
+      codage: {
+        titre: "Caractères lisibles",
+        aide: "Chaque police dit quels caractères elle affiche : le texte se lit et se copie sans signes étranges.",
+        corriger: "Refaites le PDF avec des polices courantes ; ou reconnaissez le texte des pages concernées (outil Reconnaître le texte).",
+      },
+      champsBalises: {
+        titre: "Champs balisés",
+        aide: "Chaque champ du formulaire a sa place dans les balises.",
+        corriger: "Refaites le formulaire depuis son document d'origine en gardant les balises.",
+      },
+      descriptionsChamps: {
+        titre: "Champs décrits",
+        aide: "Chaque champ a une description (son info-bulle), que le lecteur d'écran annonce : « Votre nom », « Date d'arrivée ».",
+        corriger: "Donnez une info-bulle à chaque champ dans le logiciel qui a fait le formulaire.",
+      },
+      figures: {
+        titre: "Images décrites",
+        aide: "Chaque image a un texte de remplacement qui dit ce qu'elle montre.",
+        corriger: "Décrivez chaque image dans le document d'origine (dans Word : clic droit sur l'image, « Modifier le texte de remplacement »), puis refaites le PDF.",
+      },
+      altImbriques: {
+        titre: "Descriptions non imbriquées",
+        aide: "Une description n'en contient pas d'autres : celles-ci ne seraient jamais lues.",
+        corriger: "Ne gardez qu'une description pour l'ensemble, ou décrivez chaque partie séparément.",
+      },
+      altSansContenu: {
+        titre: "Descriptions rattachées à un contenu",
+        aide: "Chaque description décrit quelque chose sur la page.",
+        corriger: "Retirez ces descriptions, ou rattachez-les à ce qu'elles décrivent.",
+      },
+      formules: {
+        titre: "Formules décrites",
+        aide: "Chaque formule a un texte de remplacement qui la dit en mots.",
+        corriger: "Décrivez chaque formule dans le document d'origine, puis refaites le PDF.",
+      },
+      lignes: {
+        titre: "Lignes des tableaux",
+        aide: "Chaque ligne de tableau est dans un tableau.",
+        corriger: "Refaites le PDF depuis son document d'origine, où le tableau est un vrai tableau (pas des tabulations).",
+      },
+      cellules: {
+        titre: "Cellules des tableaux",
+        aide: "Chaque cellule (en-tête ou donnée) est dans une ligne du tableau.",
+        corriger: "Refaites le PDF depuis son document d'origine, où le tableau est un vrai tableau.",
+      },
+      entetes: {
+        titre: "En-têtes des tableaux",
+        aide: "Chaque tableau a des cellules d'en-tête, qui disent si elles valent pour leur colonne ou pour leur ligne.",
+        corriger: "Dans le document d'origine, marquez la première ligne du tableau comme ligne d'en-tête (dans Word : Propriétés du tableau, « Répéter comme ligne d'en-tête »), puis refaites le PDF.",
+      },
+      regularite: {
+        titre: "Tableaux réguliers",
+        aide: "Chaque ligne d'un tableau a le même nombre de colonnes.",
+        corriger: "Dans le document d'origine, complétez les lignes trop courtes ou fusionnez les cellules, puis refaites le PDF.",
+      },
+      elementsListe: {
+        titre: "Éléments de liste",
+        aide: "Chaque élément de liste est dans une liste.",
+        corriger: "Dans le document d'origine, faites les listes avec les puces ou la numérotation du logiciel, puis refaites le PDF.",
+      },
+      etiquettesListe: {
+        titre: "Puces et textes des listes",
+        aide: "La puce (ou le numéro) et le texte de chaque élément sont rangés dans l'élément.",
+        corriger: "Dans le document d'origine, faites les listes avec les puces ou la numérotation du logiciel, puis refaites le PDF.",
+      },
+      niveauxTitres: {
+        titre: "Niveaux des titres",
+        aide: "Les titres commencent au niveau 1 et ne sautent pas de niveau : un titre 1, des titres 2, puis 3.",
+        corriger: "Dans le document d'origine, utilisez les styles Titre 1, Titre 2, Titre 3 dans l'ordre, puis refaites le PDF.",
+      },
+    },
+    /** Ce que disent les exemples du cœur, en mots de tous les jours. */
+    exemplesLisibles: {
+      "sans titre": "pas de titre",
+      DisplayDocTitle: "le titre n'est pas montré à la place du nom du fichier",
+      StructTreeRoot: "aucune balise",
+      MarkInfo: "le PDF ne se déclare pas balisé",
+      Scope: "des en-têtes ne disent pas s'ils valent pour leur colonne ou leur ligne",
+      XMP: "pas de métadonnées XMP",
+      "dc:title": "pas de titre dans les métadonnées XMP",
+      Link: "un lien",
+      Text: "une note",
+    } as Record<string, string>,
+    premierTitre: (niveau: string) => `le premier titre est de niveau ${niveau}`,
+    titresQuiSautent: (avant: string, apres: string) => `un titre de niveau ${avant} puis un de niveau ${apres}`,
+    colonnesParLigne: (largeurs: string) => `colonnes par ligne : ${largeurs}`,
+    dans: (balise: string, parent: string) => `${balise} dans ${parent}`,
   },
   chaines: {
     choisir: "Choisir les PDF…",

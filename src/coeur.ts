@@ -1197,6 +1197,30 @@ export interface LotChaine extends Conversions {
 /** Les étapes, dans l'ordre, sur chaque PDF, écrit une fois à la fin ; avancement par l'événement « progression-chaine ». */
 export const enchainerOutils = (fichiers: string[], etapes: EtapeChaine[], sortie: SortieChaine) => invoke<LotChaine>("enchainer_outils", { fichiers, etapes, sortie });
 
+/** Vérifier l'accessibilité (1.6.0) : l'état d'une règle. « manuel » : à vérifier soi-même ; « sansObjet » : le PDF n'a rien de ce qu'elle regarde. */
+export type EtatRegle = "reussi" | "echec" | "manuel" | "sansObjet";
+
+export type CategorieRegle = "document" | "pages" | "formulaires" | "textesDeRemplacement" | "tableaux" | "listes" | "titres";
+
+/** Une règle vérifiée : combien d'éléments en défaut, sur quelles pages (à partir de 1), quelques exemples. */
+export interface RegleAccessibilite {
+  cle: string;
+  categorie: CategorieRegle;
+  etat: EtatRegle;
+  nombre: number;
+  pages: number[];
+  exemples: string[];
+}
+
+export interface VerificationAccessibilite {
+  pages: number;
+  balise: boolean;
+  regles: RegleAccessibilite[];
+}
+
+/** Ce qui manque au PDF pour un lecteur d'écran, règle par règle ; rien n'est modifié. */
+export const verifierAccessibilite = (chemin: string) => invoke<VerificationAccessibilite>("verifier_accessibilite", { chemin });
+
 /** Les chaînes enregistrées (JSON ; vide la première fois). */
 export const lireChaines = () => invoke<string>("lire_chaines");
 

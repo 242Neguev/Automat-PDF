@@ -1,6 +1,7 @@
 // Les outils de l'application, rangés par groupes : menu de gauche, accueil, fichiers reçus.
 import type { ComponentType } from "react";
 import {
+  IconAccessible,
   IconArchive,
   IconArrowsExchange,
   IconArrowsMinimize,
@@ -67,6 +68,7 @@ import Horodater from "./pages/securite/Horodater";
 import SignerCertificat from "./pages/securite/SignerCertificat";
 import OrganiserPdf from "./pages/organiser/OrganiserPdf";
 import RecadrerPages from "./pages/organiser/RecadrerPages";
+import Accessibilite from "./pages/relire/Accessibilite";
 import Comparer from "./pages/relire/Comparer";
 import RechercherDossier from "./pages/relire/RechercherDossier";
 import InformationsCachees from "./pages/securite/InformationsCachees";
@@ -174,6 +176,7 @@ export const GROUPES: Groupe[] = [
     outils: [
       { cle: "comparer", icone: IconFileDiff, page: Comparer, accepte: ["pdf"] },
       { cle: "rechercher", icone: IconFolderSearch, page: RechercherDossier, accepte: ["pdf"] },
+      { cle: "accessibilite", icone: IconAccessible, page: Accessibilite, accepte: ["pdf"] },
     ],
   },
   {

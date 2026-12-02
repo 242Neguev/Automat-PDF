@@ -1,3 +1,4 @@
+mod accessibilite;
 mod annotations;
 #[cfg(target_os = "macos")]
 mod applescript;
@@ -313,6 +314,7 @@ pub fn run() {
             commandes::compresser_lot,
             commandes::enchainer_outils,
             commandes::poids_pdf,
+            commandes::verifier_accessibilite,
             commandes::proteger_lot,
             commandes::lire_certificat,
             commandes::certificats_systeme,

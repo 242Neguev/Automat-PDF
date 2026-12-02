@@ -149,6 +149,11 @@ describe("recherche d'une tâche", () => {
     expect(trouver("numéroter les pages")).toEqual(["marques"]);
   });
 
+  it("mène à la vérification de l'accessibilité (1.6.0)", () => {
+    for (const recherche of ["accessibilité", "pdf accessible", "lecteur d'écran", "malvoyant", "aveugle", "pdf/ua", "texte de remplacement", "balisage", "vérifier l'accessibilité", "rgaa"])
+      expect(trouver(recherche), recherche).toEqual(["accessibilite"]);
+  });
+
   it("accepte un début de mot et un pluriel", () => {
     expect(trouver("sign")).toEqual(["signature", "certificat"]);
     expect(trouver("signatures")).toEqual(["signature"]);
