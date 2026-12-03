@@ -163,6 +163,7 @@ describe("vérifier l'accessibilité", () => {
       paragraphes: 12,
       listes: 1,
       tableaux: 1,
+      colonnes: 2,
       imagesDecrites: 1,
       imagesDecoratives: 1,
       imagesSansDescription: 0,
@@ -179,6 +180,7 @@ describe("vérifier l'accessibilité", () => {
       details: [
         "Balisé d'après son contenu : 3 titres, 12 paragraphes.",
         "1 liste, 1 tableau.",
+        "2 pages en colonnes, lues colonne par colonne.",
         "1 image décrite, 1 décorative.",
         "6 en-têtes, pieds de page ou fonds marqués comme décoration.",
         "1 lien décrit.",
@@ -192,5 +194,7 @@ describe("vérifier l'accessibilité", () => {
     expect(attention).toBe(true);
     expect(lignes[lignes.length - 1]).toBe("Il reste une règle à corriger : voyez son rapport.");
     expect(lignes).toContain("1 image décrite.");
+    expect(detailsDuBilan({ ...bilan, colonnes: 1 }, sansDefaut).details).toContain("Une page en colonnes, lue colonne par colonne.");
+    expect(detailsDuBilan({ ...bilan, colonnes: 0 }, sansDefaut).details.some((ligne) => ligne.includes("colonne"))).toBe(false);
   });
 });

@@ -10,6 +10,7 @@ mod certificats_systeme;
 mod chaines;
 mod cms;
 mod codages;
+mod colonnes;
 mod commandes;
 mod commentaires;
 mod comparaison;

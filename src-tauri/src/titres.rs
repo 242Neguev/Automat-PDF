@@ -5,12 +5,17 @@
 //! les numéros de page et les lignes d'un tableau sont laissés de côté. Les niveaux suivent les
 //! tailles (la plus grande donne le premier niveau, le gras passe avant le maigre) ; le titre du
 //! document, seul de sa taille en première page, reste au premier niveau avec les chapitres.
+//!
+//! Une page en colonnes se lit colonne par colonne (1.7.0, voir `colonnes`) : un intertitre y est seul
+//! sur sa ligne, même à la hauteur d'une ligne de l'autre colonne, et ses voisines sont celles de sa
+//! colonne.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::colonnes;
 use crate::contenu::{self, Caractere, Images};
 use crate::erreur::Erreur;
 use crate::pdf_en_word::{self, Ligne};
@@ -56,10 +61,13 @@ struct LigneLue {
     /// Morceaux séparés par de grands blancs : plus d'un, c'est un tableau ou une table des
     /// matières (un titre et son numéro de page).
     segments: usize,
+    /// Rang de sa zone dans la page (une colonne, une bande sur toute la largeur), dans l'ordre de
+    /// lecture : ses voisines sont dans la même.
+    zone: usize,
 }
 
 impl LigneLue {
-    fn de(ligne: &Ligne) -> Option<LigneLue> {
+    fn de(ligne: &Ligne, zone: usize) -> Option<LigneLue> {
         let texte = ligne
             .segments
             .iter()
@@ -86,6 +94,7 @@ impl LigneLue {
             taille: ligne.taille,
             gras: total > 0 && gras * 5 >= total * 4,
             segments: ligne.segments.len(),
+            zone,
         })
     }
 
@@ -121,10 +130,18 @@ pub fn trouver(octets: Arc<Vec<u8>>, nom: &str) -> Result<Vec<TitreTrouve>, Erre
                 .entry((caractere.taille * 10.0).round() as i64)
                 .or_default() += 1;
         }
+        // Zone par zone : dans une page en colonnes, un intertitre est seul sur sa ligne, et ses
+        // voisines sont celles de sa colonne.
         pages.push(
-            pdf_en_word::lignes(caracteres)
-                .iter()
-                .filter_map(LigneLue::de)
+            colonnes::zones(caracteres, page.largeur, page.hauteur)
+                .into_iter()
+                .enumerate()
+                .flat_map(|(rang, zone)| {
+                    pdf_en_word::lignes(zone.caracteres)
+                        .iter()
+                        .filter_map(|ligne| LigneLue::de(ligne, rang))
+                        .collect::<Vec<_>>()
+                })
                 .collect(),
         );
         Ok(())
@@ -180,7 +197,10 @@ fn titres(pages: &[Vec<LigneLue>], courante: f64) -> Vec<TitreTrouve> {
         let mut rang = 0;
         while rang < lignes.len() {
             let ligne = &lignes[rang];
-            let avant = rang.checked_sub(1).map(|r| &lignes[r]);
+            let avant = rang
+                .checked_sub(1)
+                .map(|r| &lignes[r])
+                .filter(|avant| avant.zone == ligne.zone);
             let isolee = avant.is_none_or(|avant| {
                 ligne.base - avant.base >= BLANC_AVANT * ligne.taille.max(avant.taille)
             });
@@ -203,7 +223,11 @@ fn titres(pages: &[Vec<LigneLue>], courante: f64) -> Vec<TitreTrouve> {
                 let suivante = &lignes[fin + 1];
                 let serree = suivante.base - lignes[fin].base
                     <= 1.6 * suivante.taille.max(lignes[fin].taille);
-                if suivante.style() != ligne.style() || !serree || suivante.segments > 1 {
+                if suivante.style() != ligne.style()
+                    || !serree
+                    || suivante.segments > 1
+                    || suivante.zone != ligne.zone
+                {
                     break;
                 }
                 texte.push(' ');
@@ -212,7 +236,9 @@ fn titres(pages: &[Vec<LigneLue>], courante: f64) -> Vec<TitreTrouve> {
             }
             let meme_style_proche = |autre: Option<&LigneLue>, ecart: f64| {
                 autre.is_some_and(|autre| {
-                    autre.style() == ligne.style() && ecart.abs() <= VOISINE * ligne.taille
+                    autre.zone == ligne.zone
+                        && autre.style() == ligne.style()
+                        && ecart.abs() <= VOISINE * ligne.taille
                 })
             };
             let dans_une_liste =
@@ -467,6 +493,7 @@ mod tests {
             taille,
             gras,
             segments: 1,
+            zone: 0,
         }
     }
 
@@ -639,5 +666,42 @@ mod tests {
             [(110, 900), (160, 50), (240, 10)].into_iter().collect();
         assert_eq!(taille_courante(&tailles), 11.0);
         assert_eq!(taille_courante(&BTreeMap::new()), 0.0);
+    }
+
+    /// Les titres trouvés dans chaque PDF d'un dossier, pour comparer deux versions du code :
+    /// `AUTOMAT_TITRES_CORPUS=<dossier> cargo test --lib titres::tests::corpus -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore]
+    fn corpus() {
+        let dossier = std::env::var("AUTOMAT_TITRES_CORPUS").expect("AUTOMAT_TITRES_CORPUS");
+        let mut chemins: Vec<std::path::PathBuf> = std::fs::read_dir(&dossier)
+            .unwrap()
+            .filter_map(|entree| entree.ok().map(|entree| entree.path()))
+            .filter(|chemin| {
+                chemin
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+            })
+            .collect();
+        chemins.sort();
+        for chemin in chemins {
+            let nom = chemin.file_name().unwrap().to_string_lossy().into_owned();
+            match trouver(Arc::new(std::fs::read(&chemin).unwrap()), &nom) {
+                Ok(titres) => {
+                    println!("{nom} : {} titre(s)", titres.len());
+                    for titre in titres {
+                        println!(
+                            "    niveau {} · page {} · {} · « {} »",
+                            titre.niveau,
+                            titre.page + 1,
+                            titre.y,
+                            titre.titre
+                        );
+                    }
+                }
+                Err(erreur) => println!("{nom} : {erreur:?}"),
+            }
+        }
     }
 }

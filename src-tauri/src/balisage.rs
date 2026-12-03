@@ -2,14 +2,15 @@
 //!
 //! Un PDF sans balises est balisé d'après son contenu, comme le ferait un logiciel de mise en
 //! page : le texte des pages est lu en lignes puis en paragraphes (comme pour PDF en Word) ; les
-//! titres sont ceux que repère « Créer les signets d'après les titres » (1.5.0), leurs niveaux sans
-//! saut ; une ligne qui commence par une puce ou un numéro ouvre un élément de liste ; des lignes
+//! titres sont ceux que repère « D'après les titres », dans l'onglet Signets (1.5.0), leurs niveaux
+//! sans saut ; une ligne qui commence par une puce ou un numéro ouvre un élément de liste ; des lignes
 //! faites de colonnes séparées par de grands blancs forment un tableau, la première ligne en
 //! en-têtes ; chaque image devient une figure, avec la description donnée, ou une décoration ; les
 //! en-têtes et pieds de page répétés, les numéros de page, les traits et les fonds sont marqués
 //! comme décoration (« artefacts ») ; les liens, les champs et les commentaires sont rangés à leur
 //! place, décrits. Chaque morceau du contenu des pages est entouré de sa balise (contenu balisé,
-//! MCID), dans l'ordre de lecture : de haut en bas.
+//! MCID), dans l'ordre de lecture : de haut en bas, et, pour une page en colonnes, colonne par
+//! colonne (1.7.0, voir `colonnes`).
 //!
 //! Un PDF déjà balisé garde ses balises : ses images (Figure) reçoivent les descriptions données.
 //!
@@ -33,7 +34,7 @@ use crate::contenu::{self, Caractere, Images};
 use crate::erreur::Erreur;
 use crate::geometrie::{Cadre, Matrice, boite};
 use crate::pdf_en_word::{self, Ligne};
-use crate::{pdf, pdfa, signatures, titres};
+use crate::{colonnes, pdf, pdfa, signatures, titres};
 
 /// Contenu d'une page lu au plus, décompressé.
 const CONTENU_MAX: usize = 64 << 20;
@@ -105,6 +106,8 @@ pub struct Bilan {
     pub paragraphes: usize,
     pub listes: usize,
     pub tableaux: usize,
+    /// Pages en colonnes, lues colonne par colonne (1.7.0).
+    pub colonnes: usize,
     pub images_decrites: usize,
     pub images_decoratives: usize,
     pub images_sans_description: usize,
@@ -1146,11 +1149,13 @@ enum SorteBloc {
     Decoration,
 }
 
-/// Un paragraphe de la page : ses lignes, sa sorte, sa boîte.
+/// Un paragraphe de la page : ses lignes, sa sorte, sa boîte, et la zone de la page (bande ou
+/// colonne, dans l'ordre de lecture) où il est.
 struct Bloc {
     lignes: Vec<Ligne>,
     sorte: SorteBloc,
     boite: [f64; 4],
+    zone: usize,
 }
 
 fn boite_de_lignes(lignes: &[Ligne]) -> [f64; 4] {
@@ -1206,12 +1211,62 @@ fn numero_de_page(texte: &str) -> bool {
         )
 }
 
-/// Le texte d'une page, lu par le lecteur de texte : ses lignes (horizontales) et ses caractères.
-struct PageLue {
+/// Une zone de la page, à lire d'un seul tenant (une bande sur toute la largeur, ou une colonne) :
+/// ses lignes et sa place.
+struct ZoneLue {
     lignes: Vec<Ligne>,
+    boite: [f64; 4],
+}
+
+/// Le texte d'une page, lu par le lecteur de texte : ses zones dans l'ordre de lecture, avec leurs
+/// lignes (horizontales), et ses caractères.
+struct PageLue {
+    zones: Vec<ZoneLue>,
     caracteres: Vec<Caractere>,
     largeur: f64,
     hauteur: f64,
+}
+
+impl PageLue {
+    /// Lit une page : ses zones (colonnes comprises), puis les lignes de chacune.
+    fn lire(page: &contenu::Page) -> PageLue {
+        let horizontaux: Vec<&Caractere> = page
+            .caracteres
+            .iter()
+            .filter(|c| c.sens == 0 && !c.texte.trim().is_empty())
+            .collect();
+        let zones = colonnes::zones(horizontaux, page.largeur, page.hauteur)
+            .into_iter()
+            .map(|zone| ZoneLue {
+                lignes: pdf_en_word::lignes(zone.caracteres),
+                boite: zone.boite,
+            })
+            .collect();
+        PageLue {
+            zones,
+            caracteres: page.caracteres.clone(),
+            largeur: page.largeur,
+            hauteur: page.hauteur,
+        }
+    }
+
+    /// La page est-elle en colonnes (une zone moins large qu'elle) ?
+    fn en_colonnes(&self) -> bool {
+        self.zones
+            .iter()
+            .any(|zone| zone.boite[0] > 0.0 || zone.boite[2] < self.largeur)
+    }
+
+    /// La zone où se lit ce qui est en (x, y) : celle qui le contient, sinon la plus proche.
+    fn zone_de(&self, x: f64, y: f64) -> usize {
+        self.zones
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                colonnes::distance(a.boite, x, y).total_cmp(&colonnes::distance(b.boite, x, y))
+            })
+            .map_or(0, |(rang, _)| rang)
+    }
 }
 
 /// Les textes (sans chiffres) qui reviennent dans les marges de bien des pages : les en-têtes et
@@ -1220,7 +1275,7 @@ fn repetes(pages: &[PageLue]) -> HashSet<String> {
     let mut compte: HashMap<String, usize> = HashMap::new();
     for page in pages {
         let mut vus: HashSet<String> = HashSet::new();
-        for ligne in &page.lignes {
+        for ligne in page.zones.iter().flat_map(|zone| &zone.lignes) {
             let dans_la_marge =
                 ligne.base < MARGE * page.hauteur || ligne.base > (1.0 - MARGE) * page.hauteur;
             let texte = sans_chiffres(&texte_de_lignes(std::slice::from_ref(ligne)));
@@ -1237,18 +1292,24 @@ fn repetes(pages: &[PageLue]) -> HashSet<String> {
         .collect()
 }
 
-/// Les paragraphes d'une page, classés : titre (d'après les titres trouvés), élément de liste,
-/// rangée de tableau, en-tête ou pied de page, paragraphe.
+/// Les paragraphes d'une page, zone par zone, classés : titre (d'après les titres trouvés),
+/// élément de liste, rangée de tableau, en-tête ou pied de page, paragraphe.
 fn blocs_de_page(
     page: &PageLue,
     numero: usize,
     titres: &[titres::TitreTrouve],
     repetes: &HashSet<String>,
 ) -> Vec<Bloc> {
-    let (_, droite) = pdf_en_word::bords(&page.lignes, page.largeur);
-    pdf_en_word::blocs(page.lignes.clone(), droite)
-        .into_iter()
-        .map(|lignes| {
+    page.zones
+        .iter()
+        .enumerate()
+        .flat_map(|(rang_zone, zone)| {
+            let (_, droite) = pdf_en_word::bords(&zone.lignes, page.largeur);
+            pdf_en_word::blocs(zone.lignes.clone(), droite)
+                .into_iter()
+                .map(move |lignes| (rang_zone, lignes))
+        })
+        .map(|(zone, lignes)| {
             let boite = boite_de_lignes(&lignes);
             let texte = texte_de_lignes(&lignes);
             let dans_la_marge =
@@ -1282,6 +1343,7 @@ fn blocs_de_page(
                 lignes,
                 sorte,
                 boite,
+                zone,
             }
         })
         .collect()
@@ -1472,18 +1534,7 @@ fn baliser(
         None,
         Images::Aucune,
         |_, page| {
-            let horizontaux: Vec<&Caractere> = page
-                .caracteres
-                .iter()
-                .filter(|c| c.sens == 0 && !c.texte.trim().is_empty())
-                .collect();
-            let lignes = pdf_en_word::lignes(horizontaux);
-            lues.push(PageLue {
-                lignes,
-                caracteres: page.caracteres.clone(),
-                largeur: page.largeur,
-                hauteur: page.hauteur,
-            });
+            lues.push(PageLue::lire(&page));
             Ok(())
         },
     )?;
@@ -1513,7 +1564,7 @@ fn baliser(
     let mut niveau_precedent = 0usize;
     let mut cle_suivante = pages.len() as i64;
     let vide = PageLue {
-        lignes: Vec::new(),
+        zones: Vec::new(),
         caracteres: Vec::new(),
         largeur: 0.0,
         hauteur: 0.0,
@@ -1527,23 +1578,32 @@ fn baliser(
         } = lecture;
         let lue = lues.get(numero).unwrap_or(&vide);
         let blocs = blocs_de_page(lue, numero, &titres, &repetes);
+        if lue.en_colonnes() {
+            bilan.colonnes += 1;
+        }
 
-        // L'ordre de lecture : les paragraphes et les figures, de haut en bas.
+        // L'ordre de lecture : zone par zone (une page en colonnes se lit colonne par colonne),
+        // les paragraphes et les figures de haut en bas ; une figure se lit dans la zone de son
+        // centre.
         let figures = images_a_decrire(&dessins, taille);
         enum Item {
             Bloc(usize),
             Figure(usize, usize),
         }
-        let mut items: Vec<(f64, Item)> = blocs
+        let mut items: Vec<((usize, f64), Item)> = blocs
             .iter()
             .enumerate()
             .filter(|(_, bloc)| bloc.sorte != SorteBloc::Decoration)
-            .map(|(rang, bloc)| (bloc.boite[1], Item::Bloc(rang)))
+            .map(|(rang, bloc)| ((bloc.zone, bloc.boite[1]), Item::Bloc(rang)))
             .collect();
         for (rang_figure, &rang) in figures.iter().enumerate() {
-            items.push((dessins[rang].boite[1], Item::Figure(rang, rang_figure)));
+            let (x, y) = dessins[rang].centre();
+            items.push((
+                (lue.zone_de(x, y), dessins[rang].boite[1]),
+                Item::Figure(rang, rang_figure),
+            ));
         }
-        items.sort_by(|a, b| a.0.total_cmp(&b.0));
+        items.sort_by(|a, b| a.0.0.cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
 
         // Les éléments de la page, dans cet ordre ; les listes et les tableaux regroupés.
         let mut element_du_bloc: HashMap<usize, usize> = HashMap::new();
@@ -2437,6 +2497,100 @@ pub(crate) mod tests {
         octets
     }
 
+    /// Une lettre d'information en deux colonnes, sans balises : un titre sur toute la largeur,
+    /// chaque colonne avec son intertitre (à la même hauteur) et ses paragraphes, une image entre
+    /// les deux paragraphes de la colonne de droite, un pied de page centré.
+    pub(crate) fn pdf_en_deux_colonnes() -> Vec<u8> {
+        let mut document = Document::with_version("1.7");
+        let pages_id = document.new_object_id();
+        let normale = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+            "Encoding" => "WinAnsiEncoding",
+        });
+        let grasse = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica-Bold",
+            "Encoding" => "WinAnsiEncoding",
+        });
+        let image = document.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject", "Subtype" => "Image", "Width" => 2, "Height" => 2,
+                "ColorSpace" => "DeviceGray", "BitsPerComponent" => 8,
+            },
+            vec![0, 255, 255, 0],
+        ));
+        let paragraphe = |x: i64, y: i64, lignes: &[&str]| {
+            let mut texte = format!("BT /F1 10 Tf {x} {y} Td 12 TL ");
+            for ligne in lignes {
+                texte += &format!("({ligne}) Tj T* ");
+            }
+            texte + "ET\n"
+        };
+        let mut contenu =
+            String::from("BT /F2 20 Tf 56 780 Td (La lettre de la maison, decembre 2026) Tj ET\n");
+        contenu += "BT /F2 12 Tf 56 740 Td (Les nouvelles du mois) Tj ET\n";
+        contenu += &paragraphe(
+            56,
+            720,
+            &[
+                "Ce mois-ci, l'equipe a accueilli trois",
+                "nouveaux collegues au service des ventes",
+                "et un apprenti a l'atelier de montage du",
+                "quartier nord.",
+            ],
+        );
+        contenu += &paragraphe(
+            56,
+            662,
+            &[
+                "Le nouveau site de commande en ligne est",
+                "ouvert depuis lundi : les clients peuvent",
+                "consulter leurs livraisons.",
+            ],
+        );
+        contenu += "BT /F2 12 Tf 316 740 Td (Les rendez-vous) Tj ET\n";
+        contenu += &paragraphe(
+            316,
+            720,
+            &[
+                "La reunion de rentree aura lieu ce jeudi",
+                "matin dans la grande salle du premier",
+                "etage du batiment principal.",
+            ],
+        );
+        contenu += "q 120 0 0 40 316 630 cm /Im1 Do Q\n";
+        contenu += &paragraphe(
+            316,
+            610,
+            &[
+                "Le repas de fin d'annee est prevu le jeudi",
+                "dix-huit decembre au restaurant de la rue",
+                "des Manguiers.",
+            ],
+        );
+        contenu += "BT /F1 9 Tf 270 30 Td (Page 1 sur 1) Tj ET\n";
+        let flux = document.add_object(Stream::new(dictionary! {}, contenu.into_bytes()));
+        let page = document.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "Contents" => flux,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+                "Resources" => dictionary! {
+                    "Font" => dictionary! { "F1" => normale, "F2" => grasse },
+                    "XObject" => dictionary! { "Im1" => image },
+                },
+            }),
+        );
+        let catalogue =
+            document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        document.trailer.set("Root", catalogue);
+        let mut octets = Vec::new();
+        document.save_to(&mut octets).unwrap();
+        octets
+    }
+
     fn options(images: Vec<Description>) -> OptionsAccessibilite {
         OptionsAccessibilite {
             titre: "Rapport d'activité".into(),
@@ -2498,6 +2652,203 @@ pub(crate) mod tests {
             }
         }
         trouves
+    }
+
+    /// L'ordre de lecture d'un PDF balisé : chaque balise qui a du contenu, dans l'ordre de
+    /// l'arbre, avec le texte de ses contenus balisés (les chaînes de ses Tj et TJ, telles
+    /// qu'écrites).
+    pub(crate) fn ordre_de_lecture(octets: &[u8]) -> Vec<(String, String)> {
+        let document = pdf::charger(octets, "lu.pdf").unwrap();
+        // Le texte de chaque contenu balisé : (page, MCID) → texte.
+        let mut textes: HashMap<(ObjectId, i64), String> = HashMap::new();
+        for page in document.get_pages().into_values() {
+            let Ok(contenu) = document.get_and_decode_page_content(page) else {
+                continue;
+            };
+            let mut pile: Vec<Option<i64>> = Vec::new();
+            for operation in contenu.operations {
+                match operation.operator.as_str() {
+                    "BDC" => pile.push(
+                        operation
+                            .operands
+                            .get(1)
+                            .and_then(|o| o.as_dict().ok())
+                            .and_then(|d| d.get(b"MCID").ok())
+                            .and_then(|o| o.as_i64().ok()),
+                    ),
+                    "BMC" => pile.push(None),
+                    "EMC" => {
+                        pile.pop();
+                    }
+                    "Tj" | "TJ" | "'" | "\"" => {
+                        let Some(Some(mcid)) = pile.iter().rev().find(|m| m.is_some()) else {
+                            continue;
+                        };
+                        let mut texte = String::new();
+                        for operande in &operation.operands {
+                            let chaines: Vec<&Object> = match operande {
+                                Object::Array(elements) => elements.iter().collect(),
+                                autre => vec![autre],
+                            };
+                            for chaine in chaines {
+                                if let Object::String(octets, _) = chaine {
+                                    texte.push_str(&String::from_utf8_lossy(octets));
+                                }
+                            }
+                        }
+                        let entree = textes.entry((page, *mcid)).or_default();
+                        if !entree.is_empty() {
+                            entree.push(' ');
+                        }
+                        entree.push_str(&texte);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let racine = document
+            .catalog()
+            .unwrap()
+            .get(b"StructTreeRoot")
+            .unwrap()
+            .as_reference()
+            .unwrap();
+        let mut ordre = Vec::new();
+        let mut pile = vec![racine];
+        while let Some(id) = pile.pop() {
+            let element = document.get_dictionary(id).unwrap();
+            let sorte = element
+                .get(b"S")
+                .and_then(Object::as_name)
+                .map(|s| String::from_utf8_lossy(s).into_owned())
+                .unwrap_or_default();
+            let page = element.get(b"Pg").and_then(Object::as_reference).ok();
+            let mut morceaux = Vec::new();
+            let mut enfants = Vec::new();
+            let mut balise_du_contenu = false;
+            if let Ok(k) = element.get(b"K") {
+                for enfant in liste(&document, k) {
+                    match enfant {
+                        Object::Integer(mcid) => {
+                            balise_du_contenu = true;
+                            if let Some(texte) = page.and_then(|p| textes.get(&(p, *mcid))) {
+                                morceaux.push(texte.clone());
+                            }
+                        }
+                        Object::Reference(r) => {
+                            let dict = document.get_dictionary(*r).ok();
+                            let mcr = dict.filter(|d| {
+                                d.get(b"Type").and_then(Object::as_name).ok() == Some(b"MCR")
+                            });
+                            match mcr {
+                                Some(d) => {
+                                    balise_du_contenu = true;
+                                    let p =
+                                        d.get(b"Pg").and_then(Object::as_reference).ok().or(page);
+                                    let mcid = d.get(b"MCID").and_then(Object::as_i64).ok();
+                                    if let (Some(p), Some(mcid)) = (p, mcid)
+                                        && let Some(texte) = textes.get(&(p, mcid))
+                                    {
+                                        morceaux.push(texte.clone());
+                                    }
+                                }
+                                None => enfants.push(*r),
+                            }
+                        }
+                        Object::Dictionary(d) => {
+                            balise_du_contenu = true;
+                            if let (Some(p), Ok(mcid)) = (
+                                d.get(b"Pg").and_then(Object::as_reference).ok().or(page),
+                                d.get(b"MCID").and_then(Object::as_i64),
+                            ) && let Some(texte) = textes.get(&(p, mcid))
+                            {
+                                morceaux.push(texte.clone());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if balise_du_contenu {
+                ordre.push((sorte, morceaux.join(" ")));
+            }
+            pile.extend(enfants.into_iter().rev());
+        }
+        ordre
+    }
+
+    /// L'ordre de lecture de chaque PDF balisé d'un dossier, pour comparer deux versions du code :
+    /// `AUTOMAT_ORDRE_CORPUS=<dossier> cargo test --lib balisage::tests::ordre_corpus -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore]
+    fn ordre_corpus() {
+        let dossier = std::env::var("AUTOMAT_ORDRE_CORPUS").expect("AUTOMAT_ORDRE_CORPUS");
+        let mut chemins: Vec<std::path::PathBuf> = std::fs::read_dir(&dossier)
+            .unwrap()
+            .filter_map(|entree| entree.ok().map(|entree| entree.path()))
+            .filter(|chemin| {
+                chemin
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+            })
+            .collect();
+        chemins.sort();
+        for chemin in chemins {
+            println!("{}", chemin.file_name().unwrap().to_string_lossy());
+            for (sorte, texte) in ordre_de_lecture(&std::fs::read(&chemin).unwrap()) {
+                let court: String = texte.chars().take(70).collect();
+                println!("    {sorte} : {court}");
+            }
+        }
+    }
+
+    #[test]
+    fn lit_une_page_en_deux_colonnes_colonne_par_colonne() {
+        let (ecrit, bilan, verification) = rendre(
+            pdf_en_deux_colonnes(),
+            &options(vec![decrite("p1-1", "Le plan de la grande salle")]),
+        );
+        assert!(
+            echecs(&verification).is_empty(),
+            "{:?}",
+            echecs(&verification)
+        );
+        assert!(bilan.pdfua);
+        assert_eq!(
+            (
+                bilan.titres,
+                bilan.paragraphes,
+                bilan.tableaux,
+                bilan.colonnes
+            ),
+            (3, 4, 0, 1),
+            "{:#?}",
+            ordre_de_lecture(&ecrit)
+        );
+        // Le titre, la colonne de gauche, puis celle de droite, son image à sa place ; le pied de
+        // page en décoration.
+        let ordre: Vec<(String, String)> = ordre_de_lecture(&ecrit)
+            .into_iter()
+            .map(|(sorte, texte)| {
+                let debut = texte.split_whitespace().take(3).collect::<Vec<_>>();
+                (sorte, debut.join(" "))
+            })
+            .collect();
+        let attendu: Vec<(String, String)> = [
+            ("H1", "La lettre de"),
+            ("H1", "Les nouvelles du"),
+            ("P", "Ce mois-ci, l'equipe"),
+            ("P", "Le nouveau site"),
+            ("H1", "Les rendez-vous"),
+            ("P", "La reunion de"),
+            ("Figure", ""),
+            ("P", "Le repas de"),
+        ]
+        .into_iter()
+        .map(|(sorte, texte)| (sorte.to_string(), texte.to_string()))
+        .collect();
+        assert_eq!(ordre, attendu);
     }
 
     #[test]

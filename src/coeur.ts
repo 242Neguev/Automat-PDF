@@ -1257,6 +1257,8 @@ export interface BilanAccessibilite {
   paragraphes: number;
   listes: number;
   tableaux: number;
+  /** Pages en colonnes, lues colonne par colonne (1.7.0). */
+  colonnes: number;
   imagesDecrites: number;
   imagesDecoratives: number;
   imagesSansDescription: number;

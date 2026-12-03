@@ -306,6 +306,8 @@ src-tauri/               Cœur Rust (Tauri)
                          langue, titre, polices, textes de remplacement, tableaux, listes, titres)
   src/balisage.rs        Rendre accessible : balisage d'après le contenu (contenu balisé, ordre de lecture,
                          artefacts), figures décrites, langue, titre, XMP, polices standard, PDF/UA
+  src/colonnes.rs        Ordre de lecture d'une page en colonnes : gouttières (creux du texte), bandes sur
+                         toute la largeur et colonnes de texte, lues l'une après l'autre
   src/pdfa.rs            Archiver en PDF/A (2b, ou 3b avec les pièces jointes) : métadonnées XMP, profil de
                          couleur, polices incorporées ; une page sans sa police enregistrée en image, son texte
                          gardé

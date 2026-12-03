@@ -2406,7 +2406,7 @@ export const textes = {
     rendre: {
       titre: "Rendre ce PDF accessible",
       aBaliser:
-        "Automat-PDF le balise d'après son contenu : titres, paragraphes, listes, tableaux, images, liens et champs ; les en-têtes et pieds de page répétés, les numéros de page, les traits et les fonds deviennent des décorations, que le lecteur d'écran saute.",
+        "Automat-PDF le balise d'après son contenu : titres, paragraphes, listes, tableaux, images, liens et champs, dans l'ordre de lecture (une page en colonnes se lit colonne par colonne) ; les en-têtes et pieds de page répétés, les numéros de page, les traits et les fonds deviennent des décorations, que le lecteur d'écran saute.",
       dejaBalise: "Ce PDF est déjà balisé : ses balises sont gardées. Automat-PDF décrit ses images, ses liens et ses champs.",
       commun: "Il indique aussi la langue et le titre, ajoute les métadonnées et incorpore les polices standard. Le PDF d'origine ne change pas.",
       signe: "Ce PDF est signé numériquement : le rendre accessible le réécrirait, et sa signature ne vaudrait plus. Faites-le avant de le signer.",
@@ -2433,6 +2433,7 @@ export const textes = {
           `Balisé d'après son contenu : ${titres} titre${titres > 1 ? "s" : ""}, ${paragraphes} paragraphe${paragraphes > 1 ? "s" : ""}.`,
         listesTableaux: (listes: number, tableaux: number) =>
           [listes > 0 ? `${listes} liste${listes > 1 ? "s" : ""}` : "", tableaux > 0 ? `${tableaux} tableau${tableaux > 1 ? "x" : ""}` : ""].filter(Boolean).join(", ") + ".",
+        colonnes: (pages: number) => (pages > 1 ? `${pages} pages en colonnes, lues colonne par colonne.` : "Une page en colonnes, lue colonne par colonne."),
         images: (decrites: number, decoratives: number) =>
           [decrites > 0 ? `${decrites} image${decrites > 1 ? "s" : ""} décrite${decrites > 1 ? "s" : ""}` : "", decoratives > 0 ? `${decoratives} décorative${decoratives > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ") + ".",
         decorations: (n: number) => `${n} en-tête${n > 1 ? "s" : ""}, pied${n > 1 ? "s" : ""} de page ou fond${n > 1 ? "s" : ""} marqué${n > 1 ? "s" : ""} comme décoration.`,

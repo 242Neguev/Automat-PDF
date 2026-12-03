@@ -129,6 +129,7 @@ export function detailsDuBilan(bilan: BilanAccessibilite, verification: Verifica
   if (bilan.balise) {
     details.push(d.balise(bilan.titres, bilan.paragraphes));
     if (bilan.listes + bilan.tableaux > 0) details.push(d.listesTableaux(bilan.listes, bilan.tableaux));
+    if (bilan.colonnes > 0) details.push(d.colonnes(bilan.colonnes));
   }
   if (bilan.imagesDecrites + bilan.imagesDecoratives > 0) details.push(d.images(bilan.imagesDecrites, bilan.imagesDecoratives));
   if (bilan.decorations > 0) details.push(d.decorations(bilan.decorations));
