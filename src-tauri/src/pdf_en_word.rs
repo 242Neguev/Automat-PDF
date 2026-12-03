@@ -113,14 +113,57 @@ impl Ligne {
     pub(crate) fn commence_par_une_puce(&self) -> bool {
         commence_par_une_puce(&self.segments[0].texte())
     }
+
+    /// Une puce (ou un numéro) seule, puis un grand blanc (une tabulation) et le texte : la
+    /// présentation de Word. Ses puces de second et de troisième niveau, en Courier New et en
+    /// Wingdings, se lisent alors comme des lettres (« o », « § »).
+    pub(crate) fn puce_isolee(&self) -> bool {
+        if self.segments.len() < 2 {
+            return false;
+        }
+        let premier = self.segments[0].texte();
+        let premier = premier.trim();
+        premier.split_whitespace().count() == 1
+            && (commence_par_une_puce(premier)
+                || matches!(premier, "o" | "§" | "Ø" | "ü" | "v" | "q" | "l" | "n"))
+    }
 }
 
-/// Le texte commence-t-il par une puce ou un numéro de liste (« 1. », « a) ») ?
+/// Le texte commence-t-il par une puce ou un numéro de liste (« 1. », « a) ») ? Les puces des
+/// polices Symbol et Wingdings de Word se lisent souvent dans la zone privée d'Unicode.
 pub(crate) fn commence_par_une_puce(texte: &str) -> bool {
     let premier = texte.split_whitespace().next().unwrap_or_default();
     if matches!(
         premier,
-        "•" | "–" | "—" | "-" | "▪" | "◦" | "·" | "*" | "‣" | "■" | "□" | "➢" | "✓"
+        "•" | "–"
+            | "—"
+            | "-"
+            | "▪"
+            | "◦"
+            | "·"
+            | "*"
+            | "‣"
+            | "■"
+            | "□"
+            | "➢"
+            | "✓"
+            | "●"
+            | "○"
+            | "◆"
+            | "♦"
+            | "❖"
+            | "►"
+            | "➤"
+            | "→"
+            | "\u{f0b7}"
+            | "\u{f0a7}"
+            | "\u{f0a8}"
+            | "\u{f076}"
+            | "\u{f0d8}"
+            | "\u{f0fc}"
+            | "\u{f06c}"
+            | "\u{f06e}"
+            | "\u{f071}"
     ) {
         return true;
     }
@@ -1154,6 +1197,40 @@ mod tests {
         );
         assert_eq!(texte(&paragraphes[2]), longue);
         assert_eq!(texte(&paragraphes[3]), "- un second point");
+    }
+
+    #[test]
+    fn reconnait_les_puces_de_word() {
+        // Les puces des polices Symbol et Wingdings, lues dans la zone privée d'Unicode.
+        for texte in [
+            "\u{f0b7} Premier point",
+            "\u{f0a7} Second niveau",
+            "● Un point",
+        ] {
+            assert!(commence_par_une_puce(texte), "{texte}");
+        }
+        assert!(!commence_par_une_puce("Octobre 2026"));
+        // Une puce seule, une tabulation, le texte : même une puce lue comme une lettre (« o » de
+        // Courier New, au second niveau) ; pas une cellule de tableau ni un mot suivi d'un blanc.
+        let arial = police("Arial", false);
+        let ligne = |premier: &str, texte: &str| {
+            // Le texte une tabulation plus loin : 30 points après la fin de la puce.
+            let mut caracteres = ecrire(premier, 72.0, 100.0, 11.0, &arial);
+            let apres = 72.0 + premier.chars().count() as f64 * 5.5 + 30.0;
+            caracteres.extend(ecrire(texte, apres, 100.0, 11.0, &arial));
+            lignes(caracteres.iter().collect()).remove(0)
+        };
+        assert!(ligne("•", "Le badge se retire a l'accueil").puce_isolee());
+        assert!(ligne("o", "Un point du second niveau").puce_isolee());
+        assert!(ligne("2.", "Le second point").puce_isolee());
+        assert!(!ligne("Mai", "Le second point").puce_isolee());
+        assert!(!ligne("• Un point", "et la suite").puce_isolee());
+        let seule = lignes(
+            ecrire("• Un point", 72.0, 100.0, 11.0, &arial)
+                .iter()
+                .collect(),
+        );
+        assert!(!seule[0].puce_isolee() && seule[0].commence_par_une_puce());
     }
 
     #[test]

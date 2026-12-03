@@ -2,15 +2,16 @@
 //!
 //! Un PDF sans balises est balisé d'après son contenu, comme le ferait un logiciel de mise en
 //! page : le texte des pages est lu en lignes puis en paragraphes (comme pour PDF en Word) ; les
-//! titres sont ceux que repère « D'après les titres », dans l'onglet Signets (1.5.0), leurs niveaux
-//! sans saut ; une ligne qui commence par une puce ou un numéro ouvre un élément de liste ; des lignes
-//! faites de colonnes séparées par de grands blancs forment un tableau, la première ligne en
-//! en-têtes ; chaque image devient une figure, avec la description donnée, ou une décoration ; les
-//! en-têtes et pieds de page répétés, les numéros de page, les traits et les fonds sont marqués
-//! comme décoration (« artefacts ») ; les liens, les champs et les commentaires sont rangés à leur
-//! place, décrits. Chaque morceau du contenu des pages est entouré de sa balise (contenu balisé,
-//! MCID), dans l'ordre de lecture : de haut en bas, et, pour une page en colonnes, colonne par
-//! colonne (1.7.0, voir `colonnes`).
+//! titres sont ceux que repère « D'après les titres », dans l'onglet Signets (1.5.0), leurs
+//! niveaux sans saut ; une ligne qui commence par une puce ou un numéro ouvre un élément de liste
+//! (la puce écrite, seule avant une tabulation comme dans Word, ou dessinée comme par Chrome :
+//! 1.7.0) ; des lignes faites de colonnes séparées par de grands blancs forment un tableau, la
+//! première ligne en en-têtes ; chaque image devient une figure, avec la description donnée, ou
+//! une décoration ; les en-têtes et pieds de page répétés, les numéros de page, les traits et les
+//! fonds sont marqués comme décoration (« artefacts ») ; les liens, les champs et les commentaires
+//! sont rangés à leur place, décrits. Chaque morceau du contenu des pages est entouré de sa balise
+//! (contenu balisé, MCID), dans l'ordre de lecture : de haut en bas, et, pour une page en
+//! colonnes, colonne par colonne (1.7.0, voir `colonnes`).
 //!
 //! Un PDF déjà balisé garde ses balises : ses images (Figure) reçoivent les descriptions données.
 //!
@@ -1292,22 +1293,95 @@ fn repetes(pages: &[PageLue]) -> HashSet<String> {
         .collect()
 }
 
+/// Les petits tracés de la page qui peuvent être des puces dessinées (un disque, un carré, un
+/// losange : Chrome et bien des logiciels dessinent ainsi les puces de leurs listes).
+fn puces_dessinees(dessins: &[Dessin]) -> Vec<[f64; 4]> {
+    dessins
+        .iter()
+        .filter(|dessin| dessin.sorte == SorteDessin::Trace)
+        .map(|dessin| dessin.boite)
+        .filter(|b| {
+            let (largeur, hauteur) = (b[2] - b[0], b[3] - b[1]);
+            (0.8..=9.0).contains(&largeur)
+                && (0.8..=9.0).contains(&hauteur)
+                && (0.5..=2.0).contains(&(largeur / hauteur))
+        })
+        .collect()
+}
+
+/// Une puce dessinée juste avant la ligne : plus petite que les lettres, à moins de deux tailles
+/// de son début, à mi-hauteur des minuscules.
+fn a_une_puce_dessinee(ligne: &Ligne, puces: &[[f64; 4]]) -> bool {
+    let taille = ligne.taille.max(1.0);
+    puces.iter().any(|p| {
+        let centre = (p[1] + p[3]) / 2.0;
+        p[2] - p[0] <= 0.7 * taille
+            && p[3] - p[1] <= 0.7 * taille
+            && p[2] <= ligne.debut() + 0.5
+            && ligne.debut() - p[2] <= 2.0 * taille
+            && (ligne.base - 0.75 * taille..=ligne.base - 0.05 * taille).contains(&centre)
+    })
+}
+
+/// Les lignes d'un élément de liste dont la puce (ou le numéro) est seule avant une tabulation :
+/// les suivantes, au même retrait que son texte, le continuent (`pdf_en_word` n'en fait pas un
+/// paragraphe, la ligne de la puce ayant deux morceaux).
+fn continue_l_element(element: &[Ligne], suite: &[Ligne]) -> bool {
+    let (Some(premiere), Some(derniere), Some(suivante)) =
+        (element.first(), element.last(), suite.first())
+    else {
+        return false;
+    };
+    if !premiere.puce_isolee() || premiere.segments.len() != 2 {
+        return false;
+    }
+    let taille = premiere.taille.max(1.0);
+    let ecart = suivante.base - derniere.base;
+    suite
+        .iter()
+        .all(|l| l.segments.len() == 1 && !l.commence_par_une_puce())
+        && (suivante.taille - premiere.taille).abs() <= 1.0
+        && (0.9 * taille..=1.75 * taille).contains(&ecart)
+        && (suivante.debut() - premiere.segments[1].debut).abs() <= 0.6 * taille
+}
+
 /// Les paragraphes d'une page, zone par zone, classés : titre (d'après les titres trouvés),
-/// élément de liste, rangée de tableau, en-tête ou pied de page, paragraphe.
+/// élément de liste (une puce écrite, seule avant une tabulation, ou dessinée), rangée de tableau,
+/// en-tête ou pied de page, paragraphe. Une ligne qui a une puce dessinée ouvre un paragraphe ;
+/// celles qui suivent une puce seule, au retrait de son texte, la continuent.
 fn blocs_de_page(
     page: &PageLue,
     numero: usize,
     titres: &[titres::TitreTrouve],
     repetes: &HashSet<String>,
+    puces: &[[f64; 4]],
 ) -> Vec<Bloc> {
     page.zones
         .iter()
         .enumerate()
         .flat_map(|(rang_zone, zone)| {
             let (_, droite) = pdf_en_word::bords(&zone.lignes, page.largeur);
-            pdf_en_word::blocs(zone.lignes.clone(), droite)
-                .into_iter()
-                .map(move |lignes| (rang_zone, lignes))
+            // Coupés à chaque puce dessinée.
+            let mut blocs: Vec<Vec<Ligne>> = Vec::new();
+            for bloc in pdf_en_word::blocs(zone.lignes.clone(), droite) {
+                let mut courant: Vec<Ligne> = Vec::new();
+                for ligne in bloc {
+                    if !courant.is_empty() && a_une_puce_dessinee(&ligne, puces) {
+                        blocs.push(std::mem::take(&mut courant));
+                    }
+                    courant.push(ligne);
+                }
+                blocs.push(courant);
+            }
+            // Les suites d'une puce seule, rattachées à elle.
+            let mut rattaches: Vec<Vec<Ligne>> = Vec::new();
+            for bloc in blocs {
+                match rattaches.last_mut() {
+                    Some(element) if continue_l_element(element, &bloc) => element.extend(bloc),
+                    _ => rattaches.push(bloc),
+                }
+            }
+            rattaches.into_iter().map(move |lignes| (rang_zone, lignes))
         })
         .map(|(zone, lignes)| {
             let boite = boite_de_lignes(&lignes);
@@ -1326,12 +1400,15 @@ fn blocs_de_page(
                     && titre.titre.trim_start().starts_with(premiere.trim())
                     && (titre.y - boite[1]).abs() < 3.0 * lignes[0].taille.max(1.0)
             });
+            let puce_seule = lignes[0].puce_isolee() && lignes[0].segments.len() == 2;
             let sorte = if dans_la_marge
                 && (repetes.contains(&sans_chiffres(&texte)) || numero_de_page(&texte))
             {
                 SorteBloc::Decoration
             } else if let Some(titre) = titre {
                 SorteBloc::Titre(titre.niveau.max(1))
+            } else if puce_seule || a_une_puce_dessinee(&lignes[0], puces) {
+                SorteBloc::Puce
             } else if lignes.len() == 1 && lignes[0].segments.len() >= 2 {
                 SorteBloc::Rangee
             } else if lignes[0].commence_par_une_puce() {
@@ -1577,7 +1654,7 @@ fn baliser(
             taille,
         } = lecture;
         let lue = lues.get(numero).unwrap_or(&vide);
-        let blocs = blocs_de_page(lue, numero, &titres, &repetes);
+        let blocs = blocs_de_page(lue, numero, &titres, &repetes, &puces_dessinees(&dessins));
         if lue.en_colonnes() {
             bilan.colonnes += 1;
         }
@@ -2591,6 +2668,63 @@ pub(crate) mod tests {
         octets
     }
 
+    /// Deux listes sans balises : l'une à puces dessinées (de petits carrés, comme les disques que
+    /// dessine Chrome), son deuxième élément sur deux lignes ; l'autre comme les écrit Word, la
+    /// puce seule avant une tabulation, son premier élément sur deux lignes. Un paragraphe entre
+    /// elles, un autre après.
+    pub(crate) fn pdf_avec_listes() -> Vec<u8> {
+        let mut document = Document::with_version("1.7");
+        let pages_id = document.new_object_id();
+        let normale = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+            "Encoding" => "WinAnsiEncoding",
+        });
+        let texte =
+            |x: i64, y: i64, mots: &str| format!("BT /F1 11 Tf {x} {y} Td ({mots}) Tj ET\n");
+        let mut contenu = String::new();
+        for (y, mots, puce) in [
+            (730, "Lundi : accueil par le service du personnel.", true),
+            (712, "Mardi : visite des locaux, des ateliers et des", true),
+            (698, "bureaux du premier etage.", false),
+            (680, "Jeudi : point d'etape avec la responsable.", true),
+        ] {
+            if puce {
+                contenu += &format!("q 0 g 80 {} 3.6 3.6 re f Q\n", y + 2);
+            }
+            contenu += &texte(92, y, mots);
+        }
+        contenu += &texte(72, 656, "Pour le badge et le repas :");
+        // \225 : la puce de WinAnsi (•).
+        contenu += &texte(72, 634, "\\225");
+        contenu += &texte(
+            96,
+            634,
+            "Le badge se retire a l'accueil, au rez-de-chaussee,",
+        );
+        contenu += &texte(96, 620, "avec une piece d'identite.");
+        contenu += &texte(72, 602, "\\225");
+        contenu += &texte(96, 602, "Le repas de midi est offert le premier jour.");
+        contenu += &texte(72, 570, "Bonne arrivee parmi nous !");
+        let flux = document.add_object(Stream::new(dictionary! {}, contenu.into_bytes()));
+        let page = document.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "Contents" => flux,
+        });
+        document.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! {
+                "Type" => "Pages", "Kids" => vec![Object::Reference(page)], "Count" => 1,
+                "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+                "Resources" => dictionary! { "Font" => dictionary! { "F1" => normale } },
+            }),
+        );
+        let catalogue =
+            document.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        document.trailer.set("Root", catalogue);
+        let mut octets = Vec::new();
+        document.save_to(&mut octets).unwrap();
+        octets
+    }
+
     fn options(images: Vec<Description>) -> OptionsAccessibilite {
         OptionsAccessibilite {
             titre: "Rapport d'activité".into(),
@@ -2801,6 +2935,54 @@ pub(crate) mod tests {
                 println!("    {sorte} : {court}");
             }
         }
+    }
+
+    #[test]
+    fn fait_des_listes_des_puces_dessinees_et_des_puces_seules_avant_une_tabulation() {
+        let (ecrit, bilan, verification) = rendre(pdf_avec_listes(), &options(Vec::new()));
+        assert!(
+            echecs(&verification).is_empty(),
+            "{:?}",
+            echecs(&verification)
+        );
+        assert!(bilan.pdfua);
+        assert_eq!(
+            (bilan.listes, bilan.tableaux),
+            (2, 0),
+            "{:#?}",
+            ordre_de_lecture(&ecrit)
+        );
+        assert_eq!(
+            types(&ecrit),
+            [
+                "Document", "L", "LI", "LBody", "LI", "LBody", "LI", "LBody", "P", "L", "LI",
+                "LBody", "LI", "LBody", "P"
+            ]
+        );
+        // Chaque élément garde toutes ses lignes ; la puce écrite reste dans son texte.
+        let ordre: Vec<(String, String)> = ordre_de_lecture(&ecrit)
+            .into_iter()
+            .map(|(sorte, texte)| {
+                let mots: Vec<&str> = texte
+                    .split_whitespace()
+                    .filter(|mot| mot.chars().any(char::is_alphanumeric))
+                    .collect();
+                (sorte, format!("{} … {}", mots[0], mots[mots.len() - 1]))
+            })
+            .collect();
+        let attendu: Vec<(String, String)> = [
+            ("LBody", "Lundi … personnel."),
+            ("LBody", "Mardi … etage."),
+            ("LBody", "Jeudi … responsable."),
+            ("P", "Pour … repas"),
+            ("LBody", "Le … d'identite."),
+            ("LBody", "Le … jour."),
+            ("P", "Bonne … nous"),
+        ]
+        .into_iter()
+        .map(|(sorte, texte)| (sorte.to_string(), texte.to_string()))
+        .collect();
+        assert_eq!(ordre, attendu);
     }
 
     #[test]
